@@ -1,0 +1,27 @@
+{
+  "name": "task-manager-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "dev": "node --watch --env-file-if-exists=.env src/server.ts",
+    "debug": "node --inspect --watch --env-file-if-exists=.env src/server.ts",
+    "build": "tsc",
+    "start": "node --env-file-if-exists=.env dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "demo:loop": "node playground/event-loop.ts",
+    "demo:async": "node playground/async-basics.ts",
+    "demo:blocking": "node playground/blocking.ts",
+    "demo:explained": "node --watch playground/async-explained.ts",
+    "mini": "node --watch playground/mini.ts",
+    "demo:deep": "node playground/event-loop-deep.ts",
+    "demo:promises": "node playground/promises-deep.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
