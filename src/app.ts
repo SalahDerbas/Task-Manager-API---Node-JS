@@ -1,68 +1,29 @@
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import { HttpError, sendJson, type Handler } from './lib/http.ts';
-import { createTask, deleteTask, getTask, listTasks } from './tasks/task.handlers.ts';
+import express from 'express';
+import { errorHandler } from './middlewares/error-handler.ts';
+import { notFound } from './middlewares/not-found.ts';
+import { requestLogger } from './middlewares/request-logger.ts';
+import { apiRoutes } from './routes.ts';
 
-interface Route {
-  method: string;
-  pattern: RegExp;
-  handler: Handler;
-}
+// ≈ bootstrap/app.php: هون منركّب الـ middlewares والـ routes
+// الترتيب مهم: Express بيمرّق الطلب على الـ middlewares من فوق لتحت
+export function createApp(): express.Express {
+  const app = express();
 
-// هاد هو routes/api.php تبعنا، بس يدوي. Express رح يعمل كل هاد عنا بالمرحلة 2
-const routes: Route[] = [
-  {
-    method: 'GET',
-    pattern: /^\/health$/,
-    handler: async (_req, res) => {
-      sendJson(res, 200, { status: 'ok', uptime: process.uptime(), pid: process.pid });
-    },
-  },
-  { method: 'GET', pattern: /^\/api\/tasks$/, handler: listTasks },
-  { method: 'POST', pattern: /^\/api\/tasks$/, handler: createTask },
-  { method: 'GET', pattern: /^\/api\/tasks\/(?<id>[^/]+)$/, handler: getTask },
-  { method: 'DELETE', pattern: /^\/api\/tasks\/(?<id>[^/]+)$/, handler: deleteTask },
-];
+  app.disable('x-powered-by'); // ما منقول للعالم إنه السيرفر Express
 
-function handleError(err: unknown, res: ServerResponse): void {
-  if (res.headersSent) {
-    res.destroy();
-    return;
-  }
+  // 1) Global middlewares (≈ $middleware->append(...))
+  app.use(requestLogger);
+  app.use(express.json({ limit: '1mb' })); // بيعبّي req.body (≈ ConvertEmptyStringsToNull + JSON parsing)
 
-  if (err instanceof HttpError) {
-    sendJson(res, err.status, { success: false, error: { message: err.message } });
-    return;
-  }
-
-  console.error('Unexpected error:', err);
-  sendJson(res, 500, { success: false, error: { message: 'Internal Server Error' } });
-}
-
-// هاد الـ "Kernel": كل request بيمرق من هون
-export async function app(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const startedAt = performance.now();
-  res.on('finish', () => {
-    const ms = (performance.now() - startedAt).toFixed(1);
-    console.log(`${req.method} ${req.url} -> ${res.statusCode} (${ms}ms)`);
+  // 2) Routes
+  app.get('/health', (_req, res) => {
+    res.json({ status: 'ok', uptime: process.uptime(), pid: process.pid });
   });
+  app.use('/api', apiRoutes);
 
-  try {
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    const pathMatches = routes.filter((route) => route.pattern.test(url.pathname));
+  // 3) آخر شي: 404 ثم error handler
+  app.use(notFound);
+  app.use(errorHandler);
 
-    if (pathMatches.length === 0) {
-      throw new HttpError(404, `Route ${url.pathname} not found`);
-    }
-
-    const route = pathMatches.find((r) => r.method === req.method);
-    if (!route) {
-      res.setHeader('Allow', pathMatches.map((r) => r.method).join(', '));
-      throw new HttpError(405, `Method ${req.method} not allowed`);
-    }
-
-    const params = url.pathname.match(route.pattern)?.groups ?? {};
-    await route.handler(req, res, params);
-  } catch (err) {
-    handleError(err, res);
-  }
+  return app;
 }

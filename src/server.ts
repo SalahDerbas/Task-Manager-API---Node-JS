@@ -1,10 +1,9 @@
-import { createServer } from 'node:http';
-import { app } from './app.ts';
+import { createApp } from './app.ts';
 import { env } from './config/env.ts';
 
-const server = createServer(app);
+const app = createApp();
 
-server.listen(env.port, () => {
+const server = app.listen(env.port, () => {
   console.log(`Server running on http://localhost:${env.port} [${env.nodeEnv}] pid=${process.pid}`);
 });
 
@@ -21,14 +20,12 @@ function shutdown(signal: string): void {
     process.exit(0);
   });
 
-  // إذا في connection معلّق، ما منستنى للأبد
   setTimeout(() => process.exit(1), 10_000).unref();
 }
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 
-// Promise رفضت وما حدا عمللها catch = حالة غير متوقعة: سجّل واطلع، والـ Process Manager بيعيد التشغيل
 process.on('unhandledRejection', (reason) => {
   console.error('Unhandled promise rejection:', reason);
   process.exit(1);

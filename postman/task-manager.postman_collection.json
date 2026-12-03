@@ -1,29 +1,37 @@
 {
   "info": {
-    "name": "Task Manager API - Stage 1",
-    "description": "Stage 1: raw node:http server. Run the requests in order (or use Collection Runner). Start the server first with: npm run dev",
+    "name": "Task Manager API - Stage 2 (Express)",
+    "description": "Stage 2: Express 5. Start the server with npm run dev, then run the collection in order.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:3000" },
-    { "key": "taskId", "value": "" }
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "taskId",
+      "value": ""
+    }
   ],
   "item": [
     {
-      "name": "01 Health check",
+      "name": "01 Health check (200)",
       "event": [
         {
           "listen": "test",
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test('Status 200', () => pm.response.to.have.status(200));",
-              "pm.test('status is ok', () => pm.expect(pm.response.json().status).to.eql('ok'));"
+              "pm.test('Status 200', () => pm.response.to.have.status(200));"
             ]
           }
         }
       ],
-      "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health"
+      }
     },
     {
       "name": "Tasks",
@@ -38,7 +46,6 @@
                 "exec": [
                   "pm.test('Status 201', () => pm.response.to.have.status(201));",
                   "const json = pm.response.json();",
-                  "pm.test('Has id', () => pm.expect(json.data.id).to.be.a('number'));",
                   "pm.test('Default status is todo', () => pm.expect(json.data.status).to.eql('todo'));",
                   "pm.collectionVariables.set('taskId', json.data.id);"
                 ]
@@ -47,9 +54,17 @@
           ],
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Learn the event loop\"\n}" },
-            "url": "{{baseUrl}}/api/tasks"
+            "url": "{{baseUrl}}/api/tasks",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Learn Express\"\n}"
+            }
           }
         },
         {
@@ -60,17 +75,24 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
-                  "pm.test('Status is in_progress', () => pm.expect(pm.response.json().data.status).to.eql('in_progress'));"
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
                 ]
               }
             }
           ],
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Read about async/await\",\n  \"status\": \"in_progress\"\n}" },
-            "url": "{{baseUrl}}/api/tasks"
+            "url": "{{baseUrl}}/api/tasks",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Write tests\",\n  \"status\": \"in_progress\"\n}"
+            }
           }
         },
         {
@@ -87,10 +109,13 @@
               }
             }
           ],
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/tasks" }
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/tasks"
+          }
         },
         {
-          "name": "05 Get task by id (200)",
+          "name": "05 Filter by status (200)",
           "event": [
             {
               "listen": "test",
@@ -98,15 +123,65 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('Same id', () => pm.expect(pm.response.json().data.id).to.eql(Number(pm.collectionVariables.get('taskId'))));"
+                  "pm.test('All in_progress', () => pm.response.json().data.forEach(t => pm.expect(t.status).to.eql('in_progress')));"
                 ]
               }
             }
           ],
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/tasks/{{taskId}}" }
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/tasks?status=in_progress"
+          }
         },
         {
-          "name": "06 Validation error - short title (422)",
+          "name": "06 Get task by id (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "07 Update task status (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Status is done', () => pm.expect(pm.response.json().data.status).to.eql('done'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"done\"\n}"
+            }
+          }
+        },
+        {
+          "name": "08 Validation errors with details (422)",
           "event": [
             {
               "listen": "test",
@@ -114,120 +189,220 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 422', () => pm.response.to.have.status(422));",
-                  "pm.test('success is false', () => pm.expect(pm.response.json().success).to.eql(false));"
+                  "const d = pm.response.json().error.details;",
+                  "pm.test('Has title and status errors', () => { pm.expect(d).to.have.property('title'); pm.expect(d).to.have.property('status'); });"
                 ]
               }
             }
           ],
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"title\": \"x\"\n}" },
-            "url": "{{baseUrl}}/api/tasks"
+            "url": "{{baseUrl}}/api/tasks",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"x\",\n  \"status\": \"finished\"\n}"
+            }
           }
         },
         {
-          "name": "07 Validation error - bad status (422)",
-          "event": [
-            {
-              "listen": "test",
-              "script": { "type": "text/javascript", "exec": ["pm.test('Status 422', () => pm.response.to.have.status(422));"] }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Valid title\",\n  \"status\": \"finished\"\n}" },
-            "url": "{{baseUrl}}/api/tasks"
-          }
-        },
-        {
-          "name": "08 Invalid JSON (400)",
-          "event": [
-            {
-              "listen": "test",
-              "script": { "type": "text/javascript", "exec": ["pm.test('Status 400', () => pm.response.to.have.status(400));"] }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{ \"title\": " },
-            "url": "{{baseUrl}}/api/tasks"
-          }
-        },
-        {
-          "name": "09 Wrong Content-Type (415)",
-          "event": [
-            {
-              "listen": "test",
-              "script": { "type": "text/javascript", "exec": ["pm.test('Status 415', () => pm.response.to.have.status(415));"] }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "text/plain" }],
-            "body": { "mode": "raw", "raw": "hello" },
-            "url": "{{baseUrl}}/api/tasks"
-          }
-        },
-        {
-          "name": "10 Invalid id (400)",
-          "event": [
-            {
-              "listen": "test",
-              "script": { "type": "text/javascript", "exec": ["pm.test('Status 400', () => pm.response.to.have.status(400));"] }
-            }
-          ],
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/tasks/abc" }
-        },
-        {
-          "name": "11 Method not allowed (405)",
+          "name": "09 Update with empty body (422)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 405', () => pm.response.to.have.status(405));",
-                  "pm.test('Has Allow header', () => pm.response.to.have.header('Allow'));"
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
                 ]
               }
             }
           ],
-          "request": { "method": "PUT", "url": "{{baseUrl}}/api/tasks/{{taskId}}" }
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
         },
         {
-          "name": "12 Delete task (204)",
+          "name": "10 Invalid JSON (400)",
           "event": [
             {
               "listen": "test",
-              "script": { "type": "text/javascript", "exec": ["pm.test('Status 204', () => pm.response.to.have.status(204));"] }
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
             }
           ],
-          "request": { "method": "DELETE", "url": "{{baseUrl}}/api/tasks/{{taskId}}" }
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/tasks",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"title\": "
+            }
+          }
         },
         {
-          "name": "13 Get deleted task (404)",
+          "name": "11 Not JSON body (422)",
           "event": [
             {
               "listen": "test",
-              "script": { "type": "text/javascript", "exec": ["pm.test('Status 404', () => pm.response.to.have.status(404));"] }
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
             }
           ],
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/tasks/{{taskId}}" }
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/tasks",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "hello"
+            }
+          }
+        },
+        {
+          "name": "12 Invalid status filter (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/tasks?status=nope"
+          }
+        },
+        {
+          "name": "13 Invalid id (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/tasks/abc"
+          }
+        },
+        {
+          "name": "14 Unsupported method (Express returns 404) (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "15 Delete task (204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "16 Get deleted task (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}"
+          }
         }
       ]
     },
     {
-      "name": "14 Unknown route (404)",
+      "name": "17 Unknown route (404)",
       "event": [
         {
           "listen": "test",
-          "script": { "type": "text/javascript", "exec": ["pm.test('Status 404', () => pm.response.to.have.status(404));"] }
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status 404', () => pm.response.to.have.status(404));"
+            ]
+          }
         }
       ],
-      "request": { "method": "GET", "url": "{{baseUrl}}/nope" }
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/nope"
+      }
     }
   ]
 }

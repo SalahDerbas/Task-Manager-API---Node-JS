@@ -11,7 +11,7 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 ## Roadmap
 
 - [x] **Stage 1:** Node.js fundamentals and a raw `node:http` server (no framework)
-- [ ] **Stage 2:** Express: routing, middleware, controllers, project structure
+- [x] **Stage 2:** Express: routing, middleware, controllers, project structure
 - [ ] **Stage 3:** PostgreSQL + Prisma: schema, migrations, relations, seeding, transactions
 - [ ] **Stage 4:** Validation with Zod and centralized error handling
 - [ ] **Stage 5:** Auth and security: JWT (access + refresh), roles, helmet, CORS, rate limiting
@@ -26,7 +26,7 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 | --- | --- |
 | Runtime | Node.js 24.12+ (runs `.ts` files natively with type stripping) |
 | Language | TypeScript 7 |
-| HTTP | Built-in `node:http` (Express arrives in Stage 2) |
+| HTTP | Express 5 (Stage 1 used the raw `node:http` module) |
 | Storage | In-memory `Map` (PostgreSQL arrives in Stage 3) |
 
 ## Getting started
@@ -46,37 +46,78 @@ The server runs on `http://localhost:3000`.
 | `npm run typecheck` | Type-check without running |
 | `npm run build` / `npm start` | Compile to `dist/` and run it like production |
 
-## API (Stage 1)
+## API (Stage 2)
 
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
 | GET | `/health` | Health check | 200 |
-| GET | `/api/tasks` | List tasks | 200 |
+| GET | `/api/tasks` | List tasks, optional `?status=todo\|in_progress\|done` | 200 |
 | POST | `/api/tasks` | Create a task (`title`, optional `status`) | 201 |
 | GET | `/api/tasks/:id` | Get one task | 200 |
+| PATCH | `/api/tasks/:id` | Update `title` and/or `status` | 200 |
 | DELETE | `/api/tasks/:id` | Delete a task | 204 |
 
-Errors always use the same shape:
+Every response uses the same shape:
 
 ```json
-{ "success": false, "error": { "message": "Task not found" } }
+{ "success": true, "data": { "id": 1, "title": "Learn Express", "status": "todo" } }
 ```
 
-A Postman collection with 14 requests and automatic tests is in [`postman/`](postman/task-manager.postman_collection.json).
+```json
+{
+  "success": false,
+  "error": {
+    "message": "Validation failed",
+    "details": { "title": "title is required and must be at least 3 characters" }
+  }
+}
+```
+
+A Postman collection with 17 requests and automatic tests is in [`postman/`](postman/task-manager.postman_collection.json).
 
 ## Project structure
 
+Feature-based modules with clear layers: **routes → controller → service → repository**.
+
 ```
 src/
-├── server.ts            # Entry point: starts the server, graceful shutdown (≈ public/index.php)
-├── app.ts               # Router + central error handler (≈ HTTP Kernel + Exceptions/Handler)
-├── config/env.ts        # Reads and validates environment variables
-├── lib/http.ts          # JSON responses, body parsing, HttpError (≈ abort())
-└── tasks/
-    ├── task.handlers.ts # Request handlers + validation (≈ Controller + Form Request)
-    └── task.store.ts    # In-memory storage (≈ Model, replaced by Prisma in Stage 3)
-playground/              # Small experiments on the event loop, async/await and Promises
+├── server.ts                  # Entry point: listen + graceful shutdown (≈ public/index.php)
+├── app.ts                     # Builds the Express app: middlewares, routes, error handler (≈ bootstrap/app.php)
+├── routes.ts                  # Mounts every module under /api (≈ routes/api.php)
+├── config/env.ts              # Reads and validates environment variables
+├── middlewares/
+│   ├── request-logger.ts      # Logs method, URL, status and duration
+│   ├── not-found.ts           # 404 for unknown routes
+│   └── error-handler.ts       # Central error handler (≈ Exceptions/Handler.php)
+├── shared/
+│   ├── errors/app-error.ts    # AppError.notFound(), .unprocessable()... (≈ abort())
+│   └── http/api-response.ts   # ok(), created(), noContent() helpers
+└── modules/tasks/
+    ├── task.routes.ts         # ≈ Route::apiResource('tasks', ...)
+    ├── task.controller.ts     # HTTP only: read req, call service, send res
+    ├── task.service.ts        # Business logic, knows nothing about HTTP
+    ├── task.repository.ts     # Data access (in-memory now, Prisma in Stage 3)
+    ├── task.validation.ts     # Manual validation (≈ Form Request, Zod in Stage 4)
+    └── task.types.ts          # TypeScript types
+playground/                    # Small experiments on the event loop, async/await and Promises
 ```
+
+## What I learned in Stage 2: Express vs Laravel
+
+| Laravel | Express |
+| --- | --- |
+| `Route::apiResource('tasks', TaskController::class)` | `router.get('/', ...)`, `router.post('/', ...)`... one line per route |
+| `Route::prefix('api')` | `app.use('/api', apiRoutes)` |
+| Middleware `handle($request, $next)` + `return $next($request)` | `(req, res, next) => { ...; next(); }` |
+| Middleware order set in `bootstrap/app.php` | Order of `app.use()` calls, top to bottom |
+| `$request->input('title')` | `req.body.title` (needs `express.json()` first) |
+| `$request->query('status')` | `req.query.status` |
+| Route parameter `{task}` | `:id` in the path, read with `req.params.id` |
+| Exception handler | Error middleware with 4 arguments: `(err, req, res, next)` |
+| `abort(404)` / `findOrFail()` | `throw AppError.notFound()`, caught by the error handler |
+| 405 Method Not Allowed is automatic | Unmatched method falls through to the 404 handler |
+
+Express 5 forwards errors thrown inside `async` handlers to the error handler automatically, so controllers need no `try/catch`.
 
 ## What I learned in Stage 1 (Laravel → Node.js)
 
