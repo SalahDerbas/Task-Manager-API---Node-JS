@@ -1,6 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
+import { z } from 'zod';
+import { env } from '../config/env.ts';
 import { Prisma } from '../generated/prisma/client.ts';
 import { AppError } from '../shared/errors/app-error.ts';
+import { formatIssues } from '../shared/validation/parse.ts';
+
+// ≈ app/Exceptions/Handler.php: مكان واحد بيحوّل أي خطأ لرد JSON بنفس الصيغة
+// الترتيب: أخطاءنا ← أخطاء Zod ← أخطاء Prisma ← أخطاء Express/body-parser ← أي شي تاني = 500
 
 interface PrismaErrorMeta {
   modelName?: string;
@@ -19,48 +25,61 @@ function uniqueFields(meta: PrismaErrorMeta | undefined): string[] {
   return [];
 }
 
-// بيترجم أخطاء قاعدة البيانات المعروفة لأخطاء HTTP مفهومة (≈ QueryException بـ Laravel)
-// قائمة الأكواد: https://www.prisma.io/docs/orm/reference/error-reference
+// ≈ QueryException بـ Laravel. قائمة الأكواد: https://www.prisma.io/docs/orm/reference/error-reference
 function fromPrismaError(err: Prisma.PrismaClientKnownRequestError): AppError | undefined {
   const meta = err.meta as PrismaErrorMeta | undefined;
   const model = meta?.modelName ?? 'Resource';
 
   switch (err.code) {
     case 'P2002': {
-      // unique constraint (≈ SQLSTATE 23505 / Duplicate entry)
       const fields = uniqueFields(meta);
       const details = Object.fromEntries(fields.map((f) => [f, `${f} has already been taken`]));
       return AppError.conflict(`${model} already exists`, fields.length ? details : undefined);
     }
-    case 'P2025': // السجل المطلوب للتعديل أو الحذف مش موجود (≈ ModelNotFoundException)
+    case 'P2025':
       return AppError.notFound(`${model} not found`);
-    case 'P2003': // foreign key
+    case 'P2003':
       return AppError.conflict('Related record does not exist or is still in use');
     default:
       return undefined;
   }
 }
 
-// ≈ app/Exceptions/Handler.php (أو withExceptions بـ bootstrap/app.php)
+// أخطاء express.json() (body-parser) فيها status و type و expose
+interface HttpLikeError {
+  status: number;
+  type?: string;
+  expose?: boolean;
+  message: string;
+}
+
+function isHttpLikeError(err: unknown): err is HttpLikeError {
+  return typeof err === 'object' && err !== null && typeof (err as HttpLikeError).status === 'number';
+}
+
+function fromHttpLikeError(err: HttpLikeError): AppError {
+  if (err.type === 'entity.parse.failed') return AppError.badRequest('Invalid JSON');
+  if (err.type === 'entity.too.large') return new AppError(413, 'Request body is too large');
+  // expose = الرسالة آمنة للعرض (أخطاء 4xx). غير هيك منخبّي التفاصيل
+  return new AppError(err.status, err.expose ? err.message : 'Request failed');
+}
+
+function toAppError(err: unknown): AppError | undefined {
+  if (err instanceof AppError) return err;
+  if (err instanceof z.ZodError) return AppError.unprocessable('Validation failed', formatIssues(err));
+  if (err instanceof Prisma.PrismaClientKnownRequestError) return fromPrismaError(err);
+  if (isHttpLikeError(err) && err.status >= 400 && err.status < 500) return fromHttpLikeError(err);
+  return undefined;
+}
+
 // Express بيعرف إنه error handler لأنه عنده 4 parameters بالضبط: (err, req, res, next)
-export function errorHandler(err: unknown, _req: Request, res: Response, next: NextFunction): void {
+export function errorHandler(err: unknown, req: Request, res: Response, next: NextFunction): void {
   if (res.headersSent) {
     next(err);
     return;
   }
 
-  // JSON غلط بالـ body: بيرميه express.json() نفسه
-  if (err instanceof SyntaxError && 'body' in err) {
-    res.status(400).json({ success: false, error: { message: 'Invalid JSON' } });
-    return;
-  }
-
-  const appError =
-    err instanceof AppError
-      ? err
-      : err instanceof Prisma.PrismaClientKnownRequestError
-        ? fromPrismaError(err)
-        : undefined;
+  const appError = toAppError(err);
 
   if (appError) {
     res.status(appError.status).json({
@@ -73,6 +92,14 @@ export function errorHandler(err: unknown, _req: Request, res: Response, next: N
     return;
   }
 
-  console.error('Unexpected error:', err);
-  res.status(500).json({ success: false, error: { message: 'Internal Server Error' } });
+  // خطأ غير متوقع = bug. منسجّله كامل، ومنرجّع للمستخدم رسالة عامة
+  // ≈ APP_DEBUG: بالتطوير منعرض الرسالة والـ stack، وبالـ production لأ أبداً
+  console.error(`Unexpected error on ${req.method} ${req.originalUrl}:`, err);
+  res.status(500).json({
+    success: false,
+    error: {
+      message: 'Internal Server Error',
+      ...(!env.isProduction && err instanceof Error && { debug: { message: err.message, stack: err.stack } }),
+    },
+  });
 }

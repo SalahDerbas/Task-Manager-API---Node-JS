@@ -1,5 +1,7 @@
 # PostgreSQL للتطوير المحلي (≈ Laravel Sail بس لقاعدة البيانات)
-# تشغيل: docker compose up -d     إيقاف: docker compose down
+# تشغيل:            docker compose up -d
+# مع pgAdmin:       docker compose --profile tools up -d   ← http://localhost:5050
+# إيقاف:            docker compose --profile tools down
 # بالمرحلة 8 منضيف هون التطبيق نفسه و Redis
 
 services:
@@ -20,6 +22,26 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # ≈ phpMyAdmin بس لـ PostgreSQL. ما بيشتغل إلا مع --profile tools
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: task-manager-pgadmin
+    profiles: ['tools']
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: admin
+      # وضع Desktop: بدون شاشة تسجيل دخول (للتطوير المحلي بس)
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'False'
+    ports:
+      - '5050:80'
+    volumes:
+      - ./docker/pgadmin/servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
 
 volumes:
   postgres-data:

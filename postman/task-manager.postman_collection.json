@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Task Manager API",
-    "description": "Laravel developer learning Node.js: https://github.com/SalahDerbas/Task-Manager-API---Node-JS\n\nStage 3: Express 5 + Prisma + PostgreSQL.\n\nRun `npm run dev`, then run the whole collection in order (Run collection). Requests save ids into collection variables, so the order matters.",
+    "description": "Laravel developer learning Node.js: https://github.com/SalahDerbas/Task-Manager-API---Node-JS\n\nStage 4: Express 5 + Prisma + PostgreSQL + Zod validation.\n\nRun `npm run dev`, then run the whole collection in order (Run collection). Requests save ids into collection variables, so the order matters.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -19,6 +19,10 @@
     },
     {
       "key": "taskId",
+      "value": ""
+    },
+    {
+      "key": "extraTaskId",
       "value": ""
     }
   ],
@@ -320,7 +324,8 @@
                 "exec": [
                   "pm.test('Status 422', () => pm.response.to.have.status(422));",
                   "const d = pm.response.json().error.details;",
-                  "pm.test('Has 3 field errors', () => pm.expect(Object.keys(d)).to.have.lengthOf(3));"
+                  "pm.test('One message per invalid field', () => pm.expect(d).to.have.all.keys('title', 'priority', 'dueDate'));",
+                  "pm.test('Messages are readable', () => pm.expect(d.title).to.eql('title must be at least 3 characters'));"
                 ]
               }
             }
@@ -337,6 +342,44 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"title\": \"ab\",\n  \"priority\": \"urgent\",\n  \"dueDate\": \"tomorrow\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create task: trims title, ignores unknown fields (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('Title was trimmed by Zod', () => pm.expect(d.title).to.eql('Zod trims me'));",
+                  "pm.test('Unknown field isAdmin was stripped', () => pm.expect(d).to.not.have.property('isAdmin'));",
+                  "pm.test('Offset date converted to UTC', () => pm.expect(d.dueDate).to.eql('2026-12-31T18:00:00.000Z'));",
+                  "pm.collectionVariables.set('extraTaskId', d.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/tasks",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"   Zod trims me   \",\n  \"isAdmin\": true,\n  \"dueDate\": \"2026-12-31T21:00:00+03:00\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -484,7 +527,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Explains what is missing', () => pm.expect(pm.response.json().error.details.body).to.eql('Provide at least one field to update'));"
                 ]
               }
             }
@@ -620,6 +664,24 @@
     {
       "name": "Cleanup and errors",
       "item": [
+        {
+          "name": "Delete extra task (204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/tasks/{{extraTaskId}}"
+          }
+        },
         {
           "name": "Delete category (204)",
           "event": [

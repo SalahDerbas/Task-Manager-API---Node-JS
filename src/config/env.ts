@@ -1,20 +1,24 @@
-// قراءة متغيرات البيئة مرة وحدة عند الإقلاع (بالمرحلة 4 رح نستبدلها بـ Zod)
-// Fail fast: إذا ناقص شي، السيرفر ما بيقلع أصلاً
+import { z } from 'zod';
 
-function required(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`Missing required environment variable: ${name}`);
-  return value;
-}
+// ≈ config/*.php + .env، بس مع validation: إذا أي متغير ناقص أو غلط، السيرفر ما بيقلع أصلاً (Fail fast)
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  DATABASE_URL: z
+    .string({ error: 'DATABASE_URL is required' })
+    .regex(/^postgres(ql)?:\/\//, 'DATABASE_URL must start with postgresql://'),
+});
 
-const port = Number(process.env.PORT ?? 3000);
+const parsed = envSchema.safeParse(process.env);
 
-if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-  throw new Error(`Invalid PORT value: "${process.env.PORT}"`);
+if (!parsed.success) {
+  console.error(`Invalid environment variables:\n${z.prettifyError(parsed.error)}`);
+  process.exit(1);
 }
 
 export const env = {
-  port,
-  nodeEnv: process.env.NODE_ENV ?? 'development',
-  databaseUrl: required('DATABASE_URL'),
+  nodeEnv: parsed.data.NODE_ENV,
+  port: parsed.data.PORT,
+  databaseUrl: parsed.data.DATABASE_URL,
+  isProduction: parsed.data.NODE_ENV === 'production',
 } as const;

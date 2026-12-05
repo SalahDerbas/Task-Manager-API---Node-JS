@@ -13,7 +13,7 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 - [x] **Stage 1:** Node.js fundamentals and a raw `node:http` server (no framework)
 - [x] **Stage 2:** Express: routing, middleware, controllers, project structure
 - [x] **Stage 3:** PostgreSQL + Prisma: schema, migrations, relations, seeding, transactions
-- [ ] **Stage 4:** Validation with Zod and centralized error handling
+- [x] **Stage 4:** Validation with Zod and centralized error handling
 - [ ] **Stage 5:** Auth and security: JWT (access + refresh), roles, helmet, CORS, rate limiting
 - [ ] **Stage 6:** File uploads, pagination, Redis cache, BullMQ queues, scheduled emails
 - [ ] **Stage 7:** Tests (Vitest + Supertest), logging (Pino), Swagger docs, ESLint
@@ -28,6 +28,7 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 | Language | TypeScript 7 |
 | HTTP | Express 5 (Stage 1 used the raw `node:http` module) |
 | Database | PostgreSQL 17 + Prisma 7 (driver adapter `@prisma/adapter-pg`) |
+| Validation | Zod 4 (request bodies, query strings, route params and environment variables) |
 
 ## Getting started
 
@@ -46,6 +47,14 @@ Already have PostgreSQL installed? Skip `docker compose` and set `DATABASE_URL` 
 
 The server runs on `http://localhost:3000`.
 
+### Viewing the database (≈ phpMyAdmin)
+
+| Tool | How to open | Notes |
+| --- | --- | --- |
+| Prisma Studio | `npm run db:studio` → http://localhost:5555 | Quickest. Browse and edit rows |
+| pgAdmin | `docker compose --profile tools up -d` → http://localhost:5050 | Full admin UI. The server is pre-configured, password `taskmanager` |
+| Any SQL client | Host `localhost`, port `5432`, user/password/db from `.env` | DBeaver, TablePlus, DataGrip... |
+
 | Script | What it does | Laravel equivalent |
 | --- | --- | --- |
 | `npm run dev` | Start with auto-restart on file changes | `php artisan serve` |
@@ -58,7 +67,7 @@ The server runs on `http://localhost:3000`.
 | `npm run db:reset` | Drop everything, re-run migrations and seed | `migrate:fresh --seed` |
 | `npm run db:studio` | Browse the data in the browser | TablePlus / Tinker |
 
-## API (Stage 3)
+## API (Stage 4)
 
 | Method | Path | Description | Success |
 | --- | --- | --- | --- |
@@ -74,6 +83,8 @@ The server runs on `http://localhost:3000`.
 | PATCH | `/api/categories/:id` | Update `name` and/or `color` | 200 |
 | DELETE | `/api/categories/:id` | Delete a category (its tasks stay) | 204 |
 
+Validation is done with Zod: unknown fields are dropped, strings are trimmed, and `dueDate` accepts any ISO 8601 date with a time zone. Invalid input returns every failing field at once.
+
 Every response uses the same shape:
 
 ```json
@@ -85,12 +96,15 @@ Every response uses the same shape:
   "success": false,
   "error": {
     "message": "Validation failed",
-    "details": { "title": "title is required and must be at least 3 characters" }
+    "details": {
+      "title": "title must be at least 3 characters",
+      "dueDate": "dueDate must be an ISO date, e.g. 2026-12-31T18:00:00Z"
+    }
   }
 }
 ```
 
-A Postman collection with 25 requests and automatic tests is in [`postman/`](postman/task-manager.postman_collection.json).
+A Postman collection with 27 requests and automatic tests is in [`postman/`](postman/task-manager.postman_collection.json).
 
 ## Project structure
 
@@ -102,26 +116,43 @@ prisma/
 ├── migrations/                # Generated SQL migrations, committed to git
 └── seed.ts                    # Sample data (≈ DatabaseSeeder)
 prisma.config.ts               # Prisma CLI config: schema path, migrations, seed, DATABASE_URL
-docker-compose.yml             # PostgreSQL for local development
+docker-compose.yml             # PostgreSQL (+ pgAdmin with --profile tools)
+docker/pgadmin/servers.json    # Pre-configured pgAdmin connection
 src/
 ├── server.ts                  # Entry point: listen + graceful shutdown (closes DB connections)
 ├── app.ts                     # Builds the Express app: middlewares, routes, error handler
 ├── routes.ts                  # Mounts every module under /api (≈ routes/api.php)
-├── config/env.ts              # Reads and validates environment variables
+├── config/env.ts              # Environment variables validated with Zod (fail fast)
 ├── lib/prisma.ts              # One shared PrismaClient (connection pool)
 ├── generated/prisma/          # Generated Prisma client (git-ignored, created by npm install)
 ├── middlewares/
 │   ├── request-logger.ts
 │   ├── not-found.ts
-│   └── error-handler.ts       # AppError + Prisma errors (P2002 → 409, P2025 → 404)
+│   └── error-handler.ts       # AppError, Zod, Prisma (P2002 → 409, P2025 → 404), body-parser (400/413)
 ├── shared/
 │   ├── errors/app-error.ts
 │   ├── http/api-response.ts
-│   └── validation/helpers.ts
+│   └── validation/parse.ts    # parse(schema, data) ≈ $request->validate()
 └── modules/
-    ├── tasks/                 # routes → controller → service → repository
+    ├── tasks/                 # routes → controller → service → repository, + task.schemas.ts (Zod)
     └── categories/            # same layers
 ```
+
+## What I learned in Stage 4: Zod vs Form Requests
+
+| Laravel | Zod |
+| --- | --- |
+| `StoreTaskRequest` with `rules()` | `createTaskSchema = z.object({...})` |
+| `'title' => 'required\|string\|min:3\|max:200'` | `title: z.string().trim().min(3).max(200)` |
+| `'status' => 'nullable\|in:todo,done'` | `status: z.enum(TaskStatus).optional()` (enum comes from Prisma) |
+| `'sometimes'` on update | `.optional()` on every field |
+| `$request->validate($rules)` | `parse(schema, req.body)` |
+| `$request->validated()` drops unknown keys | `z.object()` strips unknown keys by default |
+| `$errors->first('title')` | `details.title` in the 422 response |
+| Types come from the Model | `z.output<typeof schema>` gives the TypeScript type for free |
+| `config()` reads `.env` with defaults | `env.ts` validates `.env` with Zod and stops the server if it's wrong |
+
+The manual validation files went from 191 lines to 96, and the input types are no longer written by hand, so they can't drift away from the rules.
 
 ## What I learned in Stage 3: Prisma vs Eloquent
 
