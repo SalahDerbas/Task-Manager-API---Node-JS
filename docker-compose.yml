@@ -1,0 +1,25 @@
+# PostgreSQL للتطوير المحلي (≈ Laravel Sail بس لقاعدة البيانات)
+# تشغيل: docker compose up -d     إيقاف: docker compose down
+# بالمرحلة 8 منضيف هون التطبيق نفسه و Redis
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: task-manager-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: taskmanager
+      POSTGRES_PASSWORD: taskmanager
+      POSTGRES_DB: task_manager
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U taskmanager -d task_manager']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:

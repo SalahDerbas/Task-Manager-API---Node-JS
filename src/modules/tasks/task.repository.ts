@@ -1,48 +1,67 @@
-import type { CreateTaskInput, Task, TaskFilters, UpdateTaskInput } from './task.types.ts';
+import { prisma } from '../../lib/prisma.ts';
+import type { Prisma } from '../../generated/prisma/client.ts';
+import type { CreateTaskInput, TaskFilters, UpdateTaskInput } from './task.types.ts';
 
-// Repository = الطبقة الوحيدة اللي بتعرف وين البيانات محفوظة (≈ Eloquent queries)
-// هلق Map بالـ memory، وبالمرحلة 3 بنبدّل جوّا هالملف بس لـ Prisma
-const tasks = new Map<number, Task>();
-let nextId = 1;
+// Repository = الطبقة الوحيدة اللي بتحكي مع قاعدة البيانات (≈ Eloquent queries)
+// بالمرحلة 2 كان هون Map، وهلق Prisma. الـ service والـ controller ما تغيّروا تقريباً
+
+// ≈ ->with('categories:id,name,color') بـ Eloquent (Eager loading)
+const taskInclude = {
+  categories: { select: { id: true, name: true, color: true } },
+} satisfies Prisma.TaskInclude;
+
+// كل الدوال بتقبل client اختياري: الـ prisma العادي، أو tx جوّا transaction
+type Db = Prisma.TransactionClient;
 
 export const taskRepository = {
-  async findMany(filters: TaskFilters): Promise<Task[]> {
-    const all = [...tasks.values()];
-    return filters.status ? all.filter((t) => t.status === filters.status) : all;
+  findMany(filters: TaskFilters, db: Db = prisma) {
+    // ≈ Task::query()->when($status, fn ($q) => $q->where('status', $status))->latest()->get()
+    return db.task.findMany({
+      where: {
+        status: filters.status,
+        priority: filters.priority,
+        // ≈ whereHas('categories', fn ($q) => $q->where('id', $categoryId))
+        ...(filters.categoryId !== undefined && {
+          categories: { some: { id: filters.categoryId } },
+        }),
+      },
+      include: taskInclude,
+      orderBy: { createdAt: 'desc' },
+    });
   },
 
-  async findById(id: number): Promise<Task | undefined> {
-    return tasks.get(id);
+  findById(id: number, db: Db = prisma) {
+    // ≈ Task::with('categories')->find($id)
+    return db.task.findUnique({ where: { id }, include: taskInclude });
   },
 
-  async create(input: CreateTaskInput): Promise<Task> {
-    const now = new Date().toISOString();
-    const task: Task = {
-      id: nextId++,
-      title: input.title,
-      status: input.status ?? 'todo',
-      createdAt: now,
-      updatedAt: now,
-    };
-    tasks.set(task.id, task);
-    return task;
+  create(input: CreateTaskInput, db: Db = prisma) {
+    const { categoryIds, ...data } = input;
+    // ≈ $task = Task::create($data); $task->categories()->attach($categoryIds);
+    return db.task.create({
+      data: {
+        ...data,
+        ...(categoryIds && { categories: { connect: categoryIds.map((id) => ({ id })) } }),
+      },
+      include: taskInclude,
+    });
   },
 
-  async update(id: number, input: UpdateTaskInput): Promise<Task | undefined> {
-    const existing = tasks.get(id);
-    if (!existing) return undefined;
-
-    const updated: Task = {
-      ...existing,
-      ...(input.title !== undefined && { title: input.title }),
-      ...(input.status !== undefined && { status: input.status }),
-      updatedAt: new Date().toISOString(),
-    };
-    tasks.set(id, updated);
-    return updated;
+  update(id: number, input: UpdateTaskInput, db: Db = prisma) {
+    const { categoryIds, ...data } = input;
+    // set ≈ ->categories()->sync($categoryIds)
+    return db.task.update({
+      where: { id },
+      data: {
+        ...data,
+        ...(categoryIds && { categories: { set: categoryIds.map((id) => ({ id })) } }),
+      },
+      include: taskInclude,
+    });
   },
 
-  async delete(id: number): Promise<boolean> {
-    return tasks.delete(id);
+  delete(id: number, db: Db = prisma) {
+    // ≈ Task::findOrFail($id)->delete(). جدول الربط بينمسح لحاله (onDelete: Cascade)
+    return db.task.delete({ where: { id } });
   },
 };

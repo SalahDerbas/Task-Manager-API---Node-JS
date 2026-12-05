@@ -1,10 +1,11 @@
 import type { Request, Response } from 'express';
 import { created, noContent, ok } from '../../shared/http/api-response.ts';
+import { parseId } from '../../shared/validation/helpers.ts';
 import { taskService } from './task.service.ts';
-import { parseCreateTask, parseId, parseTaskFilters, parseUpdateTask } from './task.validation.ts';
+import { parseCreateTask, parseTaskFilters, parseUpdateTask } from './task.validation.ts';
 
 // Controller = طبقة HTTP بس: بياخد من req، بيستدعي الـ service، وبيرد بـ res
-// ما في try/catch: بـ Express 5 أي خطأ (حتى بـ async) بيروح لحاله للـ error handler
+// ما تغيّر شي تقريباً من المرحلة 2، مع إنه التخزين صار PostgreSQL
 export const taskController = {
   async index(req: Request, res: Response): Promise<void> {
     const filters = parseTaskFilters(req.query);
@@ -12,7 +13,7 @@ export const taskController = {
   },
 
   async show(req: Request, res: Response): Promise<void> {
-    ok(res, await taskService.getById(parseId(req.params.id)));
+    ok(res, await taskService.getById(parseId(req.params.id, 'task id')));
   },
 
   async store(req: Request, res: Response): Promise<void> {
@@ -22,11 +23,11 @@ export const taskController = {
 
   async update(req: Request, res: Response): Promise<void> {
     const input = parseUpdateTask(req.body);
-    ok(res, await taskService.update(parseId(req.params.id), input));
+    ok(res, await taskService.update(parseId(req.params.id, 'task id'), input));
   },
 
   async destroy(req: Request, res: Response): Promise<void> {
-    await taskService.remove(parseId(req.params.id));
+    await taskService.remove(parseId(req.params.id, 'task id'));
     noContent(res);
   },
 };

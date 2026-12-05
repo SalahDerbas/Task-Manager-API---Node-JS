@@ -1,4 +1,5 @@
 import express from 'express';
+import { prisma } from './lib/prisma.ts';
 import { errorHandler } from './middlewares/error-handler.ts';
 import { notFound } from './middlewares/not-found.ts';
 import { requestLogger } from './middlewares/request-logger.ts';
@@ -16,8 +17,19 @@ export function createApp(): express.Express {
   app.use(express.json({ limit: '1mb' })); // بيعبّي req.body (≈ ConvertEmptyStringsToNull + JSON parsing)
 
   // 2) Routes
-  app.get('/health', (_req, res) => {
-    res.json({ status: 'ok', uptime: process.uptime(), pid: process.pid });
+  // Health check بيتأكد إنه قاعدة البيانات شغالة كمان (بيستخدمه Docker و Load Balancer)
+  app.get('/health', async (_req, res) => {
+    let database: 'up' | 'down' = 'up';
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+    } catch {
+      database = 'down';
+    }
+    res.status(database === 'up' ? 200 : 503).json({
+      status: database === 'up' ? 'ok' : 'degraded',
+      database,
+      uptime: process.uptime(),
+    });
   });
   app.use('/api', apiRoutes);
 

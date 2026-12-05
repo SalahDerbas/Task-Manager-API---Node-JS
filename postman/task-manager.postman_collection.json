@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Task Manager API - Stage 2 (Express)",
-    "description": "Stage 2: Express 5. Start the server with npm run dev, then run the collection in order.",
+    "name": "Task Manager API",
+    "description": "Laravel developer learning Node.js: https://github.com/SalahDerbas/Task-Manager-API---Node-JS\n\nStage 3: Express 5 + Prisma + PostgreSQL.\n\nRun `npm run dev`, then run the whole collection in order (Run collection). Requests save ids into collection variables, so the order matters.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -10,34 +10,237 @@
       "value": "http://localhost:3000"
     },
     {
+      "key": "categoryId",
+      "value": ""
+    },
+    {
+      "key": "categoryName",
+      "value": ""
+    },
+    {
       "key": "taskId",
       "value": ""
     }
   ],
   "item": [
     {
-      "name": "01 Health check (200)",
-      "event": [
+      "name": "Health",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status 200', () => pm.response.to.have.status(200));"
-            ]
+          "name": "Health check (API + database) (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Database is up', () => pm.expect(pm.response.json().database).to.eql('up'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/health"
           }
         }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "{{baseUrl}}/health"
-      }
+      ]
+    },
+    {
+      "name": "Categories",
+      "item": [
+        {
+          "name": "List categories (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('data is an array', () => pm.expect(pm.response.json().data).to.be.an('array'));",
+                  "pm.test('Each category has a task count', () => pm.response.json().data.forEach(c => pm.expect(c).to.have.property('_count')));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/categories"
+          }
+        },
+        {
+          "name": "Create category (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// اسم فريد بكل تشغيل، مشان ما يصير تعارض مع الـ unique constraint",
+                  "pm.collectionVariables.set('categoryName', 'Postman ' + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const json = pm.response.json();",
+                  "pm.collectionVariables.set('categoryId', json.data.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/categories",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{categoryName}}\",\n  \"color\": \"#ef4444\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Duplicate category name (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Says name is taken', () => pm.expect(pm.response.json().error.details).to.have.property('name'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/categories",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{categoryName}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Invalid category (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/categories",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\",\n  \"color\": \"red\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get category (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/categories/{{categoryId}}"
+          }
+        },
+        {
+          "name": "Update category color (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Color updated', () => pm.expect(pm.response.json().data.color).to.eql('#8b5cf6'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/api/categories/{{categoryId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"color\": \"#8b5cf6\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
     },
     {
       "name": "Tasks",
       "item": [
         {
-          "name": "02 Create task (201)",
+          "name": "Create task with category (201)",
           "event": [
             {
               "listen": "test",
@@ -46,7 +249,8 @@
                 "exec": [
                   "pm.test('Status 201', () => pm.response.to.have.status(201));",
                   "const json = pm.response.json();",
-                  "pm.test('Default status is todo', () => pm.expect(json.data.status).to.eql('todo'));",
+                  "pm.test('Has one category', () => pm.expect(json.data.categories).to.have.lengthOf(1));",
+                  "pm.test('Priority is high', () => pm.expect(json.data.priority).to.eql('high'));",
                   "pm.collectionVariables.set('taskId', json.data.id);"
                 ]
               }
@@ -63,19 +267,25 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Learn Express\"\n}"
+              "raw": "{\n  \"title\": \"Ship Stage 3\",\n  \"description\": \"Prisma + PostgreSQL\",\n  \"priority\": \"high\",\n  \"dueDate\": \"2026-12-31T18:00:00Z\",\n  \"categoryIds\": [{{categoryId}}]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
-          "name": "03 Create task with status (201)",
+          "name": "Create task with unknown categories (422)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 201', () => pm.response.to.have.status(201));"
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Lists missing ids', () => pm.expect(pm.response.json().error.details.categoryIds).to.include('999999'));"
                 ]
               }
             }
@@ -91,12 +301,52 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Write tests\",\n  \"status\": \"in_progress\"\n}"
+              "raw": "{\n  \"title\": \"Bad categories\",\n  \"categoryIds\": [999999, 888888]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
-          "name": "04 List tasks (200)",
+          "name": "Validation errors (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "const d = pm.response.json().error.details;",
+                  "pm.test('Has 3 field errors', () => pm.expect(Object.keys(d)).to.have.lengthOf(3));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/tasks",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"ab\",\n  \"priority\": \"urgent\",\n  \"dueDate\": \"tomorrow\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List tasks (200)",
           "event": [
             {
               "listen": "test",
@@ -115,7 +365,7 @@
           }
         },
         {
-          "name": "05 Filter by status (200)",
+          "name": "Filter by category (200)",
           "event": [
             {
               "listen": "test",
@@ -123,18 +373,56 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('All in_progress', () => pm.response.json().data.forEach(t => pm.expect(t.status).to.eql('in_progress')));"
+                  "const ids = pm.response.json().data.map(t => t.id);",
+                  "pm.test('Contains the new task', () => pm.expect(ids).to.include(Number(pm.collectionVariables.get('taskId'))));"
                 ]
               }
             }
           ],
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/api/tasks?status=in_progress"
+            "url": "{{baseUrl}}/api/tasks?categoryId={{categoryId}}"
           }
         },
         {
-          "name": "06 Get task by id (200)",
+          "name": "Filter by status and priority (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('All match', () => pm.response.json().data.forEach(t => { pm.expect(t.status).to.eql('todo'); pm.expect(t.priority).to.eql('high'); }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/tasks?status=todo&priority=high"
+          }
+        },
+        {
+          "name": "Invalid filters (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/tasks?status=nope&priority=x"
+          }
+        },
+        {
+          "name": "Get task (200)",
           "event": [
             {
               "listen": "test",
@@ -152,7 +440,7 @@
           }
         },
         {
-          "name": "07 Update task status (200)",
+          "name": "Update: done, clear due date and categories (200)",
           "event": [
             {
               "listen": "test",
@@ -160,7 +448,10 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('Status is done', () => pm.expect(pm.response.json().data.status).to.eql('done'));"
+                  "const d = pm.response.json().data;",
+                  "pm.test('Status done', () => pm.expect(d.status).to.eql('done'));",
+                  "pm.test('Due date cleared', () => pm.expect(d.dueDate).to.eql(null));",
+                  "pm.test('Categories synced to empty', () => pm.expect(d.categories).to.have.lengthOf(0));"
                 ]
               }
             }
@@ -176,42 +467,17 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"status\": \"done\"\n}"
+              "raw": "{\n  \"status\": \"done\",\n  \"dueDate\": null,\n  \"categoryIds\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
-          "name": "08 Validation errors with details (422)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
-                  "const d = pm.response.json().error.details;",
-                  "pm.test('Has title and status errors', () => { pm.expect(d).to.have.property('title'); pm.expect(d).to.have.property('status'); });"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "url": "{{baseUrl}}/api/tasks",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"x\",\n  \"status\": \"finished\"\n}"
-            }
-          }
-        },
-        {
-          "name": "09 Update with empty body (422)",
+          "name": "Update with empty body (422)",
           "event": [
             {
               "listen": "test",
@@ -234,12 +500,17 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{}"
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
-          "name": "10 Invalid JSON (400)",
+          "name": "Invalid JSON (400)",
           "event": [
             {
               "listen": "test",
@@ -262,58 +533,17 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{ \"title\": "
+              "raw": "{ \"title\": ",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
             }
           }
         },
         {
-          "name": "11 Not JSON body (422)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "url": "{{baseUrl}}/api/tasks",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "text/plain"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "hello"
-            }
-          }
-        },
-        {
-          "name": "12 Invalid status filter (400)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "GET",
-            "url": "{{baseUrl}}/api/tasks?status=nope"
-          }
-        },
-        {
-          "name": "13 Invalid id (400)",
+          "name": "Invalid id (400)",
           "event": [
             {
               "listen": "test",
@@ -331,25 +561,7 @@
           }
         },
         {
-          "name": "14 Unsupported method (Express returns 404) (404)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "PUT",
-            "url": "{{baseUrl}}/api/tasks/{{taskId}}"
-          }
-        },
-        {
-          "name": "15 Delete task (204)",
+          "name": "Delete task (204)",
           "event": [
             {
               "listen": "test",
@@ -367,7 +579,26 @@
           }
         },
         {
-          "name": "16 Get deleted task (404)",
+          "name": "Delete task again (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Says Task not found', () => pm.expect(pm.response.json().error.message).to.eql('Task not found'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "Get deleted task (404)",
           "event": [
             {
               "listen": "test",
@@ -387,22 +618,63 @@
       ]
     },
     {
-      "name": "17 Unknown route (404)",
-      "event": [
+      "name": "Cleanup and errors",
+      "item": [
         {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('Status 404', () => pm.response.to.have.status(404));"
-            ]
+          "name": "Delete category (204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/categories/{{categoryId}}"
+          }
+        },
+        {
+          "name": "Get deleted category (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/categories/{{categoryId}}"
+          }
+        },
+        {
+          "name": "Unknown route (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/nope"
           }
         }
-      ],
-      "request": {
-        "method": "GET",
-        "url": "{{baseUrl}}/nope"
-      }
+      ]
     }
   ]
 }

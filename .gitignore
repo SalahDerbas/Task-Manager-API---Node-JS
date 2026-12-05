@@ -3,3 +3,6 @@ dist/
 .env
 *.log
 coverage/
+
+# Prisma client بيتولّد من schema.prisma (npm install بيعمله لحاله)
+src/generated/

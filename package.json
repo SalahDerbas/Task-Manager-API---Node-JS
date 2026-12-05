@@ -1,6 +1,6 @@
 {
   "name": "task-manager-api",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -18,14 +18,26 @@
     "demo:explained": "node --watch playground/async-explained.ts",
     "mini": "node --watch playground/mini.ts",
     "demo:deep": "node playground/event-loop-deep.ts",
-    "demo:promises": "node playground/promises-deep.ts"
+    "demo:promises": "node playground/promises-deep.ts",
+    "postinstall": "prisma generate",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:seed": "prisma db seed",
+    "db:reset": "prisma migrate reset",
+    "db:studio": "prisma studio"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "prisma": "^7.10.1",
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "express": "^5.3.0"
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
   }
 }
