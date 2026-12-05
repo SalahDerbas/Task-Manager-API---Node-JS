@@ -1,7 +1,11 @@
+import cors from 'cors';
 import express from 'express';
+import helmet from 'helmet';
+import { env } from './config/env.ts';
 import { prisma } from './lib/prisma.ts';
 import { errorHandler } from './middlewares/error-handler.ts';
 import { notFound } from './middlewares/not-found.ts';
+import { apiRateLimit } from './middlewares/rate-limit.ts';
 import { requestLogger } from './middlewares/request-logger.ts';
 import { apiRoutes } from './routes.ts';
 
@@ -11,13 +15,26 @@ export function createApp(): express.Express {
   const app = express();
 
   app.disable('x-powered-by'); // ما منقول للعالم إنه السيرفر Express
+  // ⚠️ إذا السيرفر ورا Nginx أو Load Balancer، فعّل هالسطر مشان الـ rate limit يشوف IP المستخدم الحقيقي
+  // app.set('trust proxy', 1);
 
-  // 1) Global middlewares (≈ $middleware->append(...))
+  // 1) Security middlewares
+  app.use(helmet()); // هيدرات أمان جاهزة: X-Content-Type-Options و Strict-Transport-Security...
+  app.use(
+    cors({
+      // ≈ config/cors.php: مين من الـ frontends مسموحله يستدعي الـ API من المتصفح
+      origin: env.corsOrigins,
+      methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+    }),
+  );
+
+  // 2) Global middlewares (≈ $middleware->append(...))
   app.use(requestLogger);
-  app.use(express.json({ limit: '1mb' })); // بيعبّي req.body (≈ ConvertEmptyStringsToNull + JSON parsing)
+  app.use(express.json({ limit: '1mb' }));
 
-  // 2) Routes
-  // Health check بيتأكد إنه قاعدة البيانات شغالة كمان (بيستخدمه Docker و Load Balancer)
+  // 3) Routes
+  // Health check بدون rate limit وبدون توكن (بيستخدمه Docker و Load Balancer)
   app.get('/health', async (_req, res) => {
     let database: 'up' | 'down' = 'up';
     try {
@@ -31,9 +48,9 @@ export function createApp(): express.Express {
       uptime: process.uptime(),
     });
   });
-  app.use('/api', apiRoutes);
+  app.use('/api', apiRateLimit, apiRoutes);
 
-  // 3) آخر شي: 404 ثم error handler
+  // 4) آخر شي: 404 ثم error handler
   app.use(notFound);
   app.use(errorHandler);
 

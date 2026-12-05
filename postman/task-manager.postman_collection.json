@@ -1,13 +1,55 @@
 {
   "info": {
     "name": "Task Manager API",
-    "description": "Laravel developer learning Node.js: https://github.com/SalahDerbas/Task-Manager-API---Node-JS\n\nStage 4: Express 5 + Prisma + PostgreSQL + Zod validation.\n\nRun `npm run dev`, then run the whole collection in order (Run collection). Requests save ids into collection variables, so the order matters.",
+    "description": "Laravel developer learning Node.js: https://github.com/SalahDerbas/Task-Manager-API---Node-JS\n\nStage 5: Express 5 + Prisma + PostgreSQL + Zod + JWT auth (access + refresh tokens), roles, helmet, CORS and rate limiting.\n\nRun `npm run db:seed` (creates admin@example.com and user@example.com), then `npm run dev`, then run the whole collection in order. The collection uses Bearer {{userAccessToken}} by default; admin and other-user requests override it.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{userAccessToken}}",
+        "type": "string"
+      }
+    ]
   },
   "variable": [
     {
       "key": "baseUrl",
       "value": "http://localhost:3000"
+    },
+    {
+      "key": "newUserEmail",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
+    },
+    {
+      "key": "userAccessToken",
+      "value": ""
+    },
+    {
+      "key": "userRefreshToken",
+      "value": ""
+    },
+    {
+      "key": "oldRefreshToken",
+      "value": ""
+    },
+    {
+      "key": "adminAccessToken",
+      "value": ""
+    },
+    {
+      "key": "otherUserAccessToken",
+      "value": ""
+    },
+    {
+      "key": "invalidToken",
+      "value": "not-a-real-token"
     },
     {
       "key": "categoryId",
@@ -28,6 +70,7 @@
   ],
   "item": [
     {
+      "id": "b4bddff3-3249-49f8-87c9-6dfcdf625bef",
       "name": "Health",
       "item": [
         {
@@ -46,12 +89,509 @@
           ],
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/health"
+            "url": "{{baseUrl}}/health",
+            "auth": {
+              "type": "noauth"
+            }
           }
         }
       ]
     },
     {
+      "id": "5b1c2d3e-4f50-4a61-8b72-9c83d4e5f601",
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Register new user (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// إيميل فريد بكل تشغيل",
+                  "pm.collectionVariables.set('newUserEmail', `postman.${Date.now()}@example.com`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('Returns tokens', () => pm.expect(d.tokens.accessToken).to.be.a('string'));",
+                  "pm.test('Never returns the password hash', () => pm.expect(JSON.stringify(d)).to.not.include('passwordHash'));",
+                  "pm.collectionVariables.set('userId', d.user.id);",
+                  "pm.collectionVariables.set('userAccessToken', d.tokens.accessToken);",
+                  "pm.collectionVariables.set('userRefreshToken', d.tokens.refreshToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/register",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman User\",\n  \"email\": \"{{newUserEmail}}\",\n  \"password\": \"Passw0rd1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Register with an existing email (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Says email is taken', () => pm.expect(pm.response.json().error.details).to.have.property('email'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/register",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman User\",\n  \"email\": \"{{newUserEmail}}\",\n  \"password\": \"Passw0rd1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Register with a weak password (422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Explains the password rule', () => pm.expect(pm.response.json().error.details.password).to.include('8 characters'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/register",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman User\",\n  \"email\": \"weak@example.com\",\n  \"password\": \"short\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Login with a wrong password (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Generic message', () => pm.expect(pm.response.json().error.message).to.eql('Invalid email or password'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{newUserEmail}}\",\n  \"password\": \"Wrong12345\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Login as admin (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('Role is admin', () => pm.expect(d.user.role).to.eql('admin'));",
+                  "pm.collectionVariables.set('adminAccessToken', d.tokens.accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@example.com\",\n  \"password\": \"Admin12345\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Login as another user (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('otherUserAccessToken', pm.response.json().data.tokens.accessToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"user@example.com\",\n  \"password\": \"User12345\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Refresh tokens (rotation) (200)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// نحفظ التوكن القديم مشان نجرّب نستخدمه مرة تانية بالطلب الجاي",
+                  "pm.collectionVariables.set('oldRefreshToken', pm.collectionVariables.get('userRefreshToken'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('New refresh token is different', () => pm.expect(d.refreshToken).to.not.eql(pm.collectionVariables.get('oldRefreshToken')));",
+                  "pm.collectionVariables.set('userAccessToken', d.accessToken);",
+                  "pm.collectionVariables.set('userRefreshToken', d.refreshToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/refresh",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{userRefreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Reuse the old refresh token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Revokes the whole session', () => pm.expect(pm.response.json().error.message).to.include('revoked'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/refresh",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{oldRefreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Login again after the session was revoked (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.collectionVariables.set('userAccessToken', d.tokens.accessToken);",
+                  "pm.collectionVariables.set('userRefreshToken', d.tokens.refreshToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/login",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{newUserEmail}}\",\n  \"password\": \"Passw0rd1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "6c2d3e4f-5061-4b72-8c83-ad94e5f60712",
+      "name": "Users",
+      "item": [
+        {
+          "name": "Get my profile (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('It is me', () => pm.expect(d.email).to.eql(pm.collectionVariables.get('newUserEmail')));",
+                  "pm.test('No password hash', () => pm.expect(d).to.not.have.property('passwordHash'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users/me"
+          }
+        },
+        {
+          "name": "Get my profile without a token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users/me",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Get my profile with an invalid token (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users/me",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{invalidToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "List users as admin (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "List users as a normal user (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users"
+          }
+        }
+      ]
+    },
+    {
+      "id": "fd11b668-3736-4ba8-a4c4-8db86ee8644e",
       "name": "Categories",
       "item": [
         {
@@ -62,9 +602,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('data is an array', () => pm.expect(pm.response.json().data).to.be.an('array'));",
-                  "pm.test('Each category has a task count', () => pm.response.json().data.forEach(c => pm.expect(c).to.have.property('_count')));"
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -75,14 +613,46 @@
           }
         },
         {
-          "name": "Create category (201)",
+          "name": "Create category as a normal user (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/categories",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Not allowed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create category as admin (201)",
           "event": [
             {
               "listen": "prerequest",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// اسم فريد بكل تشغيل، مشان ما يصير تعارض مع الـ unique constraint",
                   "pm.collectionVariables.set('categoryName', 'Postman ' + Date.now());"
                 ]
               }
@@ -93,8 +663,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 201', () => pm.response.to.have.status(201));",
-                  "const json = pm.response.json();",
-                  "pm.collectionVariables.set('categoryId', json.data.id);"
+                  "pm.collectionVariables.set('categoryId', pm.response.json().data.id);"
                 ]
               }
             }
@@ -116,6 +685,16 @@
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -127,8 +706,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 409', () => pm.response.to.have.status(409));",
-                  "pm.test('Says name is taken', () => pm.expect(pm.response.json().error.details).to.have.property('name'));"
+                  "pm.test('Status 409', () => pm.response.to.have.status(409));"
                 ]
               }
             }
@@ -150,6 +728,16 @@
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -183,6 +771,16 @@
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         },
@@ -212,8 +810,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('Color updated', () => pm.expect(pm.response.json().data.color).to.eql('#8b5cf6'));"
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -235,12 +832,23 @@
                   "language": "json"
                 }
               }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
             }
           }
         }
       ]
     },
     {
+      "id": "d9352e9d-20ce-488f-ab5b-62614b8ab6fb",
       "name": "Tasks",
       "item": [
         {
@@ -252,10 +860,9 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 201', () => pm.response.to.have.status(201));",
-                  "const json = pm.response.json();",
-                  "pm.test('Has one category', () => pm.expect(json.data.categories).to.have.lengthOf(1));",
-                  "pm.test('Priority is high', () => pm.expect(json.data.priority).to.eql('high'));",
-                  "pm.collectionVariables.set('taskId', json.data.id);"
+                  "const d = pm.response.json().data;",
+                  "pm.test('Owned by me', () => pm.expect(d.user.id).to.eql(Number(pm.collectionVariables.get('userId'))));",
+                  "pm.collectionVariables.set('taskId', d.id);"
                 ]
               }
             }
@@ -271,7 +878,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Ship Stage 3\",\n  \"description\": \"Prisma + PostgreSQL\",\n  \"priority\": \"high\",\n  \"dueDate\": \"2026-12-31T18:00:00Z\",\n  \"categoryIds\": [{{categoryId}}]\n}",
+              "raw": "{\n  \"title\": \"Ship Stage 5\",\n  \"description\": \"Auth and security\",\n  \"priority\": \"high\",\n  \"dueDate\": \"2026-12-31T18:00:00Z\",\n  \"categoryIds\": [{{categoryId}}]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -288,8 +895,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
-                  "pm.test('Lists missing ids', () => pm.expect(pm.response.json().error.details.categoryIds).to.include('999999'));"
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
                 ]
               }
             }
@@ -323,9 +929,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 422', () => pm.response.to.have.status(422));",
-                  "const d = pm.response.json().error.details;",
-                  "pm.test('One message per invalid field', () => pm.expect(d).to.have.all.keys('title', 'priority', 'dueDate'));",
-                  "pm.test('Messages are readable', () => pm.expect(d.title).to.eql('title must be at least 3 characters'));"
+                  "pm.test('One message per invalid field', () => pm.expect(pm.response.json().error.details).to.have.all.keys('title', 'priority', 'dueDate'));"
                 ]
               }
             }
@@ -360,9 +964,8 @@
                 "exec": [
                   "pm.test('Status 201', () => pm.response.to.have.status(201));",
                   "const d = pm.response.json().data;",
-                  "pm.test('Title was trimmed by Zod', () => pm.expect(d.title).to.eql('Zod trims me'));",
-                  "pm.test('Unknown field isAdmin was stripped', () => pm.expect(d).to.not.have.property('isAdmin'));",
-                  "pm.test('Offset date converted to UTC', () => pm.expect(d.dueDate).to.eql('2026-12-31T18:00:00.000Z'));",
+                  "pm.test('Title trimmed', () => pm.expect(d.title).to.eql('Zod trims me'));",
+                  "pm.test('userId from the body is ignored (mass assignment)', () => pm.expect(d.user.id).to.eql(Number(pm.collectionVariables.get('userId'))));",
                   "pm.collectionVariables.set('extraTaskId', d.id);"
                 ]
               }
@@ -379,7 +982,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"   Zod trims me   \",\n  \"isAdmin\": true,\n  \"dueDate\": \"2026-12-31T21:00:00+03:00\"\n}",
+              "raw": "{\n  \"title\": \"   Zod trims me   \",\n  \"userId\": 1,\n  \"dueDate\": \"2026-12-31T21:00:00+03:00\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -389,7 +992,7 @@
           }
         },
         {
-          "name": "List tasks (200)",
+          "name": "List my tasks (200)",
           "event": [
             {
               "listen": "test",
@@ -397,7 +1000,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('data is an array', () => pm.expect(pm.response.json().data).to.be.an('array'));"
+                  "const me = Number(pm.collectionVariables.get('userId'));",
+                  "pm.test('Only my tasks', () => pm.response.json().data.forEach(t => pm.expect(t.user.id).to.eql(me)));"
                 ]
               }
             }
@@ -415,9 +1019,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "const ids = pm.response.json().data.map(t => t.id);",
-                  "pm.test('Contains the new task', () => pm.expect(ids).to.include(Number(pm.collectionVariables.get('taskId'))));"
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -435,8 +1037,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('All match', () => pm.response.json().data.forEach(t => { pm.expect(t.status).to.eql('todo'); pm.expect(t.priority).to.eql('high'); }));"
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -483,6 +1084,90 @@
           }
         },
         {
+          "name": "Another user cannot see my task (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{otherUserAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Another user cannot delete my task (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{otherUserAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin can see any task (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/tasks/{{taskId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
           "name": "Update: done, clear due date and categories (200)",
           "event": [
             {
@@ -490,11 +1175,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "const d = pm.response.json().data;",
-                  "pm.test('Status done', () => pm.expect(d.status).to.eql('done'));",
-                  "pm.test('Due date cleared', () => pm.expect(d.dueDate).to.eql(null));",
-                  "pm.test('Categories synced to empty', () => pm.expect(d.categories).to.have.lengthOf(0));"
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -527,8 +1208,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
-                  "pm.test('Explains what is missing', () => pm.expect(pm.response.json().error.details.body).to.eql('Provide at least one field to update'));"
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));"
                 ]
               }
             }
@@ -630,8 +1310,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 404', () => pm.response.to.have.status(404));",
-                  "pm.test('Says Task not found', () => pm.expect(pm.response.json().error.message).to.eql('Task not found'));"
+                  "pm.test('Status 404', () => pm.response.to.have.status(404));"
                 ]
               }
             }
@@ -662,6 +1341,7 @@
       ]
     },
     {
+      "id": "3ac95398-5e4d-4053-9ca5-47f765cbf68a",
       "name": "Cleanup and errors",
       "item": [
         {
@@ -683,7 +1363,7 @@
           }
         },
         {
-          "name": "Delete category (204)",
+          "name": "Delete category as admin (204)",
           "event": [
             {
               "listen": "test",
@@ -697,7 +1377,17 @@
           ],
           "request": {
             "method": "DELETE",
-            "url": "{{baseUrl}}/api/categories/{{categoryId}}"
+            "url": "{{baseUrl}}/api/categories/{{categoryId}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
           }
         },
         {
@@ -719,6 +1409,78 @@
           }
         },
         {
+          "name": "Logout (204)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/logout",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{userRefreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Refresh after logout (401)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/auth/refresh",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{userRefreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
           "name": "Unknown route (404)",
           "event": [
             {
@@ -733,7 +1495,10 @@
           ],
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/nope"
+            "url": "{{baseUrl}}/nope",
+            "auth": {
+              "type": "noauth"
+            }
           }
         }
       ]

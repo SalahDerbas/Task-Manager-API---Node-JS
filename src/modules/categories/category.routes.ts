@@ -1,12 +1,13 @@
 import { Router } from 'express';
+import { authorize } from '../../middlewares/authorize.ts';
 import { categoryController } from './category.controller.ts';
 
 // ≈ Route::apiResource('categories', CategoryController::class)
-// بالمرحلة 5: الإنشاء والتعديل والحذف بيصيروا لـ admin بس
+// القراءة لأي مستخدم مسجّل، والإنشاء والتعديل والحذف للـ admin بس
 export const categoryRoutes = Router();
 
 categoryRoutes.get('/', categoryController.index);
-categoryRoutes.post('/', categoryController.store);
 categoryRoutes.get('/:id', categoryController.show);
-categoryRoutes.patch('/:id', categoryController.update);
-categoryRoutes.delete('/:id', categoryController.destroy);
+categoryRoutes.post('/', authorize('admin'), categoryController.store);
+categoryRoutes.patch('/:id', authorize('admin'), categoryController.update);
+categoryRoutes.delete('/:id', authorize('admin'), categoryController.destroy);

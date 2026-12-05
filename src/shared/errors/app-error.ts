@@ -15,6 +15,16 @@ export class AppError extends Error {
     return new AppError(400, message, details);
   }
 
+  // 401 = "مين إنت؟" ما في توكن، أو التوكن غلط أو منتهي (≈ AuthenticationException)
+  static unauthorized(message = 'Authentication required'): AppError {
+    return new AppError(401, message);
+  }
+
+  // 403 = "بعرف مين إنت، بس ما إلك صلاحية" (≈ AuthorizationException)
+  static forbidden(message = 'You do not have permission to perform this action'): AppError {
+    return new AppError(403, message);
+  }
+
   static notFound(message = 'Resource not found'): AppError {
     return new AppError(404, message);
   }
@@ -25,5 +35,9 @@ export class AppError extends Error {
 
   static unprocessable(message = 'Validation failed', details?: unknown): AppError {
     return new AppError(422, message, details);
+  }
+
+  static tooManyRequests(message = 'Too many requests, please try again later'): AppError {
+    return new AppError(429, message);
   }
 }

@@ -14,7 +14,7 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 - [x] **Stage 2:** Express: routing, middleware, controllers, project structure
 - [x] **Stage 3:** PostgreSQL + Prisma: schema, migrations, relations, seeding, transactions
 - [x] **Stage 4:** Validation with Zod and centralized error handling
-- [ ] **Stage 5:** Auth and security: JWT (access + refresh), roles, helmet, CORS, rate limiting
+- [x] **Stage 5:** Auth and security: JWT (access + refresh), roles, helmet, CORS, rate limiting
 - [ ] **Stage 6:** File uploads, pagination, Redis cache, BullMQ queues, scheduled emails
 - [ ] **Stage 7:** Tests (Vitest + Supertest), logging (Pino), Swagger docs, ESLint
 - [ ] **Stage 8:** Docker, Docker Compose and GitHub Actions CI
@@ -29,6 +29,8 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 | HTTP | Express 5 (Stage 1 used the raw `node:http` module) |
 | Database | PostgreSQL 17 + Prisma 7 (driver adapter `@prisma/adapter-pg`) |
 | Validation | Zod 4 (request bodies, query strings, route params and environment variables) |
+| Auth | JWT access tokens (`jose`) + rotating refresh tokens stored in PostgreSQL, Argon2id passwords (`@node-rs/argon2`) |
+| Security | `helmet`, `cors`, `express-rate-limit`, role-based access (admin / user), per-user task ownership |
 
 ## Getting started
 
@@ -39,9 +41,22 @@ npm install                      # also generates the Prisma client
 cp .env.example .env
 docker compose up -d             # PostgreSQL on localhost:5432
 npm run db:migrate               # create the tables (≈ php artisan migrate)
-npm run db:seed                  # sample categories and tasks (≈ php artisan db:seed)
+npm run db:seed                  # demo users, categories and tasks (≈ php artisan db:seed)
 npm run dev
 ```
+
+Set `JWT_ACCESS_SECRET` in `.env` to a long random value (≈ `php artisan key:generate`):
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+```
+
+Demo accounts created by the seed:
+
+| Email | Password | Role |
+| --- | --- | --- |
+| `admin@example.com` | `Admin12345` | admin |
+| `user@example.com` | `User12345` | user |
 
 Already have PostgreSQL installed? Skip `docker compose` and set `DATABASE_URL` in `.env`.
 
@@ -67,21 +82,31 @@ The server runs on `http://localhost:3000`.
 | `npm run db:reset` | Drop everything, re-run migrations and seed | `migrate:fresh --seed` |
 | `npm run db:studio` | Browse the data in the browser | TablePlus / Tinker |
 
-## API (Stage 4)
+## API (Stage 5)
 
-| Method | Path | Description | Success |
-| --- | --- | --- | --- |
-| GET | `/health` | API and database health | 200 |
-| GET | `/api/tasks` | List tasks. Filters: `status`, `priority`, `categoryId` | 200 |
-| POST | `/api/tasks` | Create a task (`title`, `description`, `status`, `priority`, `dueDate`, `categoryIds`) | 201 |
-| GET | `/api/tasks/:id` | Get one task with its categories | 200 |
-| PATCH | `/api/tasks/:id` | Update any field. `categoryIds` replaces the list (≈ `sync()`) | 200 |
-| DELETE | `/api/tasks/:id` | Delete a task | 204 |
-| GET | `/api/categories` | List categories with task counts | 200 |
-| POST | `/api/categories` | Create a category (`name` unique, `color` hex) | 201 |
-| GET | `/api/categories/:id` | Get one category | 200 |
-| PATCH | `/api/categories/:id` | Update `name` and/or `color` | 200 |
-| DELETE | `/api/categories/:id` | Delete a category (its tasks stay) | 204 |
+All `/api/*` routes except `/api/auth/*` need `Authorization: Bearer <accessToken>`.
+
+| Method | Path | Who | Description | Success |
+| --- | --- | --- | --- | --- |
+| GET | `/health` | Anyone | API and database health | 200 |
+| POST | `/api/auth/register` | Anyone | Create an account, returns user + tokens | 201 |
+| POST | `/api/auth/login` | Anyone | Returns user + tokens | 200 |
+| POST | `/api/auth/refresh` | Anyone with a refresh token | Rotates the refresh token, returns new tokens | 200 |
+| POST | `/api/auth/logout` | Anyone with a refresh token | Revokes the session | 204 |
+| GET | `/api/users/me` | Logged in | Current user | 200 |
+| GET | `/api/users` | Admin | All users with task counts | 200 |
+| GET | `/api/tasks` | Logged in | Your tasks (admins see all). Filters: `status`, `priority`, `categoryId` | 200 |
+| POST | `/api/tasks` | Logged in | Create a task owned by you | 201 |
+| GET | `/api/tasks/:id` | Owner or admin | Get one task | 200 |
+| PATCH | `/api/tasks/:id` | Owner or admin | Update any field. `categoryIds` replaces the list (≈ `sync()`) | 200 |
+| DELETE | `/api/tasks/:id` | Owner or admin | Delete a task | 204 |
+| GET | `/api/categories` | Logged in | List categories with task counts | 200 |
+| GET | `/api/categories/:id` | Logged in | Get one category | 200 |
+| POST | `/api/categories` | Admin | Create a category | 201 |
+| PATCH | `/api/categories/:id` | Admin | Update a category | 200 |
+| DELETE | `/api/categories/:id` | Admin | Delete a category (its tasks stay) | 204 |
+
+Someone else's task returns **404**, not 403, so the API doesn't reveal which ids exist.
 
 Validation is done with Zod: unknown fields are dropped, strings are trimmed, and `dueDate` accepts any ISO 8601 date with a time zone. Invalid input returns every failing field at once.
 
@@ -104,7 +129,7 @@ Every response uses the same shape:
 }
 ```
 
-A Postman collection with 27 requests and automatic tests is in [`postman/`](postman/task-manager.postman_collection.json).
+A Postman collection with 47 requests (it logs in as a new user, an admin and a second user, and tests ownership and roles) and automatic tests is in [`postman/`](postman/task-manager.postman_collection.json).
 
 ## Project structure
 
@@ -126,17 +151,47 @@ src/
 ├── lib/prisma.ts              # One shared PrismaClient (connection pool)
 ├── generated/prisma/          # Generated Prisma client (git-ignored, created by npm install)
 ├── middlewares/
+│   ├── authenticate.ts        # Bearer JWT → req.user (≈ auth:sanctum)
+│   ├── authorize.ts           # authorize('admin') (≈ can: / role middleware)
+│   ├── rate-limit.ts          # Global + stricter auth limits (≈ throttle)
 │   ├── request-logger.ts
 │   ├── not-found.ts
 │   └── error-handler.ts       # AppError, Zod, Prisma (P2002 → 409, P2025 → 404), body-parser (400/413)
 ├── shared/
 │   ├── errors/app-error.ts
 │   ├── http/api-response.ts
+│   ├── security/password.ts   # Argon2id hash/verify (≈ Hash::make / Hash::check)
+│   ├── security/tokens.ts     # Sign/verify JWTs, generate and hash refresh tokens
+│   ├── types/express.d.ts     # Adds req.user to Express' Request type
 │   └── validation/parse.ts    # parse(schema, data) ≈ $request->validate()
 └── modules/
+    ├── auth/                  # register, login, refresh (rotation + reuse detection), logout
+    ├── users/                 # /me and admin user list
     ├── tasks/                 # routes → controller → service → repository, + task.schemas.ts (Zod)
     └── categories/            # same layers
 ```
+
+## What I learned in Stage 5: Auth vs Sanctum
+
+| Laravel | This project |
+| --- | --- |
+| Sanctum personal access token (one token, stored in the DB) | Short-lived JWT access token (15 min, not stored) + long-lived refresh token (30 days, hashed in the DB) |
+| `middleware('auth:sanctum')` | `authenticate` middleware, mounted on route groups |
+| `$request->user()` | `currentUser(req)` / `req.user` |
+| `Hash::make()` / `Hash::check()` | `hashPassword()` / `verifyPassword()` with Argon2id (same PHC format as PHP's `PASSWORD_ARGON2ID`) |
+| Policies (`TaskPolicy::view`) | Ownership check in `task.service.ts` |
+| Gates / `can:` / role middleware | `authorize('admin')` |
+| `$hidden = ['password']` | `publicUserSelect`: Prisma has no `$hidden`, so fields are picked explicitly |
+| `throttle:60,1` | `express-rate-limit` (failed logins counted separately) |
+| `config/cors.php` | `cors({ origin: env.corsOrigins })` |
+| `APP_KEY` | `JWT_ACCESS_SECRET`, validated at startup |
+| `AuthenticationException` / `AuthorizationException` | `AppError.unauthorized()` (401) / `AppError.forbidden()` (403) |
+
+Security details worth knowing:
+
+- **Refresh token rotation with reuse detection:** every refresh revokes the old token. If a revoked token is used again, the whole session is revoked.
+- **No user enumeration:** a wrong email and a wrong password return the same message in about the same time.
+- **Mass assignment is blocked by Zod:** sending `"userId": 1` in a task body is ignored; the owner always comes from the token.
 
 ## What I learned in Stage 4: Zod vs Form Requests
 

@@ -28,6 +28,49 @@ enum TaskPriority {
   @@map("task_priority")
 }
 
+enum Role {
+  admin
+  user
+
+  @@map("role")
+}
+
+// ≈ App\Models\User
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String   @db.VarChar(100)
+  email        String   @unique @db.VarChar(255)
+  passwordHash String   @map("password_hash") // ⚠️ ما منخزّن كلمة السر نفسها أبداً، بس الـ hash
+  role         Role     @default(user)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  tasks         Task[] // ≈ hasMany(Task::class)
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+// Refresh tokens محفوظة بقاعدة البيانات (≈ جدول personal_access_tokens تبع Sanctum)
+// منخزّن الـ hash بس، مشان لو تسرّبت قاعدة البيانات ما حدا بيقدر يستخدمها
+model RefreshToken {
+  id         Int       @id @default(autoincrement())
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  // كل التوكنات اللي طلعت من نفس الـ login إلها نفس الـ family
+  // إذا انسرق توكن واستُخدم مرتين، منلغي الـ family كلها (Reuse detection)
+  familyId   String    @map("family_id") @db.Uuid
+  userId     Int       @map("user_id")
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
 // ≈ Schema::create('tasks', ...) + class Task extends Model
 model Task {
   id          Int          @id @default(autoincrement())
@@ -39,10 +82,15 @@ model Task {
   createdAt   DateTime     @default(now()) @map("created_at")
   updatedAt   DateTime     @updatedAt @map("updated_at")
 
+  // ≈ belongsTo(User::class): كل مهمة إلها صاحب
+  userId Int  @map("user_id")
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   // many-to-many ≈ belongsToMany(Category::class)
   // Prisma بيعمل جدول الربط لحاله (_CategoryToTask)
   categories Category[]
 
+  @@index([userId])
   @@index([status])
   @@map("tasks")
 }

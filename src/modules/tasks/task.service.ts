@@ -2,15 +2,27 @@ import { prisma } from '../../lib/prisma.ts';
 import { AppError } from '../../shared/errors/app-error.ts';
 import { categoryRepository } from '../categories/category.repository.ts';
 import { taskRepository } from './task.repository.ts';
-import type { CreateTaskInput, TaskFilters, UpdateTaskInput } from './task.types.ts';
+import type { Actor, CreateTaskInput, TaskFilters, UpdateTaskInput } from './task.types.ts';
 
 // Service = منطق العمل (Business logic)، وما بيعرف شي عن HTTP (لا req ولا res)
+// actor = مين عم يعمل الطلب. هيك الـ service بيقرر الصلاحيات (≈ TaskPolicy بـ Laravel)
+
+type Db = Parameters<typeof taskRepository.findById>[1];
+
+const isAdmin = (actor: Actor) => actor.role === 'admin';
+
+// ≈ TaskPolicy::view(): الـ admin بيشوف كل شي، والمستخدم بيشوف مهامه بس
+// ⚠️ منرجّع 404 مش 403 إذا المهمة لغيره: ما منخبّره إنه في مهمة بهالرقم أصلاً
+async function findOwnedTask(id: number, actor: Actor, db: Db = prisma) {
+  const task = await taskRepository.findById(id, db);
+  if (!task || (!isAdmin(actor) && task.userId !== actor.id)) {
+    throw AppError.notFound('Task not found');
+  }
+  return task;
+}
 
 // قاعدة عمل: ما منسمح نربط مهمة بتصنيف مش موجود، ومنرجّع أي IDs بالضبط هي الغلط
-async function assertCategoriesExist(
-  categoryIds: number[] | undefined,
-  db: Parameters<typeof categoryRepository.findExistingIds>[1],
-): Promise<void> {
+async function assertCategoriesExist(categoryIds: number[] | undefined, db: Db): Promise<void> {
   if (!categoryIds || categoryIds.length === 0) return;
 
   const unique = [...new Set(categoryIds)];
@@ -25,37 +37,32 @@ async function assertCategoriesExist(
 }
 
 export const taskService = {
-  list(filters: TaskFilters) {
-    return taskRepository.findMany(filters);
+  list(filters: TaskFilters, actor: Actor) {
+    return taskRepository.findMany(filters, isAdmin(actor) ? undefined : actor.id);
   },
 
-  async getById(id: number) {
-    const task = await taskRepository.findById(id);
-    if (!task) throw AppError.notFound('Task not found'); // ≈ findOrFail()
-    return task;
+  getById(id: number, actor: Actor) {
+    return findOwnedTask(id, actor);
   },
 
   // ≈ DB::transaction(function () { ... })
-  // التحقق من التصنيفات والإنشاء لازم يصيروا سوا: إذا انحذف تصنيف بالنص، كل شي بيرجع
-  create(input: CreateTaskInput) {
+  create(input: CreateTaskInput, actor: Actor) {
     return prisma.$transaction(async (tx) => {
       await assertCategoriesExist(input.categoryIds, tx);
-      return taskRepository.create(input, tx);
+      return taskRepository.create(input, actor.id, tx);
     });
   },
 
-  update(id: number, input: UpdateTaskInput) {
+  update(id: number, input: UpdateTaskInput, actor: Actor) {
     return prisma.$transaction(async (tx) => {
-      const existing = await taskRepository.findById(id, tx);
-      if (!existing) throw AppError.notFound('Task not found');
-
+      await findOwnedTask(id, actor, tx);
       await assertCategoriesExist(input.categoryIds, tx);
       return taskRepository.update(id, input, tx);
     });
   },
 
-  async remove(id: number): Promise<void> {
-    // إذا المهمة مش موجودة، Prisma بيرمي P2025 والـ error handler بيحوّله لـ 404
+  async remove(id: number, actor: Actor): Promise<void> {
+    await findOwnedTask(id, actor);
     await taskRepository.delete(id);
   },
 };

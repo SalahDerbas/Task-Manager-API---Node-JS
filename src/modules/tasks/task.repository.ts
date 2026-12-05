@@ -3,24 +3,25 @@ import type { Prisma } from '../../generated/prisma/client.ts';
 import type { CreateTaskInput, TaskFilters, UpdateTaskInput } from './task.types.ts';
 
 // Repository = الطبقة الوحيدة اللي بتحكي مع قاعدة البيانات (≈ Eloquent queries)
-// بالمرحلة 2 كان هون Map، وهلق Prisma. الـ service والـ controller ما تغيّروا تقريباً
 
-// ≈ ->with('categories:id,name,color') بـ Eloquent (Eager loading)
+// ≈ ->with(['categories:id,name,color', 'user:id,name'])
 const taskInclude = {
   categories: { select: { id: true, name: true, color: true } },
+  user: { select: { id: true, name: true } },
 } satisfies Prisma.TaskInclude;
 
 // كل الدوال بتقبل client اختياري: الـ prisma العادي، أو tx جوّا transaction
 type Db = Prisma.TransactionClient;
 
 export const taskRepository = {
-  findMany(filters: TaskFilters, db: Db = prisma) {
-    // ≈ Task::query()->when($status, fn ($q) => $q->where('status', $status))->latest()->get()
+  // ownerId = undefined يعني كل المهام (للـ admin)، ورقم يعني مهام مستخدم واحد
+  // ≈ Task::query()->when($ownerId, fn ($q) => $q->where('user_id', $ownerId))
+  findMany(filters: TaskFilters, ownerId: number | undefined, db: Db = prisma) {
     return db.task.findMany({
       where: {
+        userId: ownerId,
         status: filters.status,
         priority: filters.priority,
-        // ≈ whereHas('categories', fn ($q) => $q->where('id', $categoryId))
         ...(filters.categoryId !== undefined && {
           categories: { some: { id: filters.categoryId } },
         }),
@@ -31,16 +32,16 @@ export const taskRepository = {
   },
 
   findById(id: number, db: Db = prisma) {
-    // ≈ Task::with('categories')->find($id)
     return db.task.findUnique({ where: { id }, include: taskInclude });
   },
 
-  create(input: CreateTaskInput, db: Db = prisma) {
+  // ≈ $request->user()->tasks()->create($data)
+  create(input: CreateTaskInput, userId: number, db: Db = prisma) {
     const { categoryIds, ...data } = input;
-    // ≈ $task = Task::create($data); $task->categories()->attach($categoryIds);
     return db.task.create({
       data: {
         ...data,
+        userId,
         ...(categoryIds && { categories: { connect: categoryIds.map((id) => ({ id })) } }),
       },
       include: taskInclude,
@@ -61,7 +62,6 @@ export const taskRepository = {
   },
 
   delete(id: number, db: Db = prisma) {
-    // ≈ Task::findOrFail($id)->delete(). جدول الربط بينمسح لحاله (onDelete: Cascade)
     return db.task.delete({ where: { id } });
   },
 };
