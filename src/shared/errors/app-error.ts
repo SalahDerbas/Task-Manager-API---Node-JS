@@ -33,6 +33,15 @@ export class AppError extends Error {
     return new AppError(409, message, details);
   }
 
+  static payloadTooLarge(message = 'Request is too large'): AppError {
+    return new AppError(413, message);
+  }
+
+  // 415 = نوع الملف مش مسموح
+  static unsupportedMediaType(message = 'Unsupported file type', details?: unknown): AppError {
+    return new AppError(415, message, details);
+  }
+
   static unprocessable(message = 'Validation failed', details?: unknown): AppError {
     return new AppError(422, message, details);
   }

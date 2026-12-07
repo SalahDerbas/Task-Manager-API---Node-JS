@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import multer from 'multer';
 import { z } from 'zod';
 import { env } from '../config/env.ts';
 import { Prisma } from '../generated/prisma/client.ts';
@@ -64,8 +65,21 @@ function fromHttpLikeError(err: HttpLikeError): AppError {
   return new AppError(err.status, err.expose ? err.message : 'Request failed');
 }
 
+// أخطاء multer (رفع الملفات) ≈ أخطاء 'max:2048' و 'file' بالـ validation
+function fromMulterError(err: multer.MulterError): AppError {
+  switch (err.code) {
+    case 'LIMIT_FILE_SIZE':
+      return AppError.payloadTooLarge('File is too large');
+    case 'LIMIT_UNEXPECTED_FILE':
+      return AppError.badRequest(`Unexpected file field "${err.field}"`);
+    default:
+      return AppError.badRequest(err.message);
+  }
+}
+
 function toAppError(err: unknown): AppError | undefined {
   if (err instanceof AppError) return err;
+  if (err instanceof multer.MulterError) return fromMulterError(err);
   if (err instanceof z.ZodError) return AppError.unprocessable('Validation failed', formatIssues(err));
   if (err instanceof Prisma.PrismaClientKnownRequestError) return fromPrismaError(err);
   if (isHttpLikeError(err) && err.status >= 400 && err.status < 500) return fromHttpLikeError(err);

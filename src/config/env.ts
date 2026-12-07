@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { z } from 'zod';
 
 // ≈ config/*.php + .env، بس مع validation: إذا أي متغير ناقص أو غلط، السيرفر ما بيقلع أصلاً (Fail fast)
@@ -14,6 +15,11 @@ const envSchema = z.object({
     .min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
   JWT_ACCESS_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+
+  // ≈ config/filesystems.php: وين منخزّن الملفات المرفوعة (نسبةً لمجلد المشروع)
+  UPLOADS_DIR: z.string().default('storage/uploads'),
+  // ≈ APP_URL: مشان نبني روابط كاملة للصور
+  APP_URL: z.url().default('http://localhost:3000'),
 
   // ≈ config/cors.php: الـ frontends المسموح إلها تحكي مع الـ API، مفصولة بفاصلة
   CORS_ORIGINS: z
@@ -44,4 +50,6 @@ export const env = {
   },
   refreshTokenTtlDays: data.REFRESH_TOKEN_TTL_DAYS,
   corsOrigins: data.CORS_ORIGINS,
+  uploadsDir: path.resolve(data.UPLOADS_DIR),
+  appUrl: data.APP_URL.replace(/\/$/, ''),
 } as const;

@@ -15,7 +15,8 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 - [x] **Stage 3:** PostgreSQL + Prisma: schema, migrations, relations, seeding, transactions
 - [x] **Stage 4:** Validation with Zod and centralized error handling
 - [x] **Stage 5:** Auth and security: JWT (access + refresh), roles, helmet, CORS, rate limiting
-- [ ] **Stage 6:** File uploads, pagination, Redis cache, BullMQ queues, scheduled emails
+- [x] **Stage 6, part 1:** Pagination, sorting, search and file uploads (avatars + task attachments)
+- [ ] **Stage 6, part 2:** Redis cache, BullMQ queues, scheduled emails
 - [ ] **Stage 7:** Tests (Vitest + Supertest), logging (Pino), Swagger docs, ESLint
 - [ ] **Stage 8:** Docker, Docker Compose and GitHub Actions CI
 - [ ] **Stage 9:** Rebuild in NestJS and compare
@@ -31,6 +32,7 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 | Validation | Zod 4 (request bodies, query strings, route params and environment variables) |
 | Auth | JWT access tokens (`jose`) + rotating refresh tokens stored in PostgreSQL, Argon2id passwords (`@node-rs/argon2`) |
 | Security | `helmet`, `cors`, `express-rate-limit`, role-based access (admin / user), per-user task ownership |
+| Uploads | `multer` (multipart parsing, size limits) + `file-type` (checks the real file type from its bytes), stored on local disk |
 
 ## Getting started
 
@@ -82,7 +84,7 @@ The server runs on `http://localhost:3000`.
 | `npm run db:reset` | Drop everything, re-run migrations and seed | `migrate:fresh --seed` |
 | `npm run db:studio` | Browse the data in the browser | TablePlus / Tinker |
 
-## API (Stage 5)
+## API (Stage 6, part 1)
 
 All `/api/*` routes except `/api/auth/*` need `Authorization: Bearer <accessToken>`.
 
@@ -94,19 +96,50 @@ All `/api/*` routes except `/api/auth/*` need `Authorization: Bearer <accessToke
 | POST | `/api/auth/refresh` | Anyone with a refresh token | Rotates the refresh token, returns new tokens | 200 |
 | POST | `/api/auth/logout` | Anyone with a refresh token | Revokes the session | 204 |
 | GET | `/api/users/me` | Logged in | Current user | 200 |
+| PUT | `/api/users/me/avatar` | Logged in | Upload or replace your avatar (`avatar` field, jpg/png/webp, max 2 MB) | 200 |
+| DELETE | `/api/users/me/avatar` | Logged in | Remove your avatar | 204 |
 | GET | `/api/users` | Admin | All users with task counts | 200 |
-| GET | `/api/tasks` | Logged in | Your tasks (admins see all). Filters: `status`, `priority`, `categoryId` | 200 |
+| GET | `/api/tasks` | Logged in | Your tasks, paginated (admins see all). See query options below | 200 |
 | POST | `/api/tasks` | Logged in | Create a task owned by you | 201 |
 | GET | `/api/tasks/:id` | Owner or admin | Get one task | 200 |
 | PATCH | `/api/tasks/:id` | Owner or admin | Update any field. `categoryIds` replaces the list (≈ `sync()`) | 200 |
-| DELETE | `/api/tasks/:id` | Owner or admin | Delete a task | 204 |
+| DELETE | `/api/tasks/:id` | Owner or admin | Delete a task and its attachment files | 204 |
+| GET | `/api/tasks/:id/attachments` | Owner or admin | List a task's attachments | 200 |
+| POST | `/api/tasks/:id/attachments` | Owner or admin | Upload a file (`file` field, pdf/jpg/png/webp, max 5 MB, 10 per task) | 201 |
+| GET | `/api/tasks/:id/attachments/:attachmentId/download` | Owner or admin | Download with the original file name | 200 |
+| DELETE | `/api/tasks/:id/attachments/:attachmentId` | Owner or admin | Delete an attachment | 204 |
 | GET | `/api/categories` | Logged in | List categories with task counts | 200 |
 | GET | `/api/categories/:id` | Logged in | Get one category | 200 |
 | POST | `/api/categories` | Admin | Create a category | 201 |
 | PATCH | `/api/categories/:id` | Admin | Update a category | 200 |
 | DELETE | `/api/categories/:id` | Admin | Delete a category (its tasks stay) | 204 |
 
-Someone else's task returns **404**, not 403, so the API doesn't reveal which ids exist.
+Someone else's task returns **404**, not 403, so the API doesn't reveal which ids exist. Attachments follow the same rule.
+
+### Listing tasks: pagination, search, sorting and filters
+
+```
+GET /api/tasks?q=report&status=todo&sort=-dueDate&page=2&perPage=10
+```
+
+| Param | Default | Description |
+| --- | --- | --- |
+| `page` | `1` | Page number |
+| `perPage` | `15` | Items per page (max 100) |
+| `q` | | Case-insensitive search in title and description |
+| `sort` | `-createdAt` | `createdAt`, `dueDate`, `priority` or `title`. Prefix `-` for descending. Tasks without a due date always come last |
+| `status`, `priority`, `categoryId` | | Filters |
+
+```json
+{ "success": true, "data": [ { "id": 7, "title": "Report #5" } ], "meta": { "page": 2, "perPage": 10, "total": 22, "totalPages": 3 } }
+```
+
+### Files
+
+- Avatars are public and served from `/uploads/avatars/<random-name>` (≈ `php artisan storage:link`).
+- Attachments are private: they can only be downloaded through the API, which checks ownership.
+- The file type is detected from the file's bytes, not from its name or `Content-Type`, so a text file renamed to `.png` is rejected with **415**.
+- Files are saved under `UPLOADS_DIR` (default `storage/uploads`, git-ignored) with random names. The original name is only kept in the database for downloads.
 
 Validation is done with Zod: unknown fields are dropped, strings are trimmed, and `dueDate` accepts any ISO 8601 date with a time zone. Invalid input returns every failing field at once.
 
@@ -129,7 +162,9 @@ Every response uses the same shape:
 }
 ```
 
-A Postman collection with 47 requests (it logs in as a new user, an admin and a second user, and tests ownership and roles) and automatic tests is in [`postman/`](postman/task-manager.postman_collection.json).
+A Postman collection with 72 requests and automatic tests is in [`postman/`](postman/task-manager.postman_collection.json). It logs in as a new user, an admin and a second user, and tests ownership, roles, pagination and uploads.
+
+For the upload requests, set Postman's **Settings → General → Working directory** to this project's `postman` folder. The sample files are in `postman/fixtures/`.
 
 ## Project structure
 
@@ -159,17 +194,43 @@ src/
 │   └── error-handler.ts       # AppError, Zod, Prisma (P2002 → 409, P2025 → 404), body-parser (400/413)
 ├── shared/
 │   ├── errors/app-error.ts
-│   ├── http/api-response.ts
+│   ├── http/api-response.ts   # ok / created / paginated / noContent
+│   ├── http/pagination.ts     # page + perPage → skip/take, and the meta object (≈ ->paginate())
+│   ├── uploads/upload.ts      # multer + real file type check (≈ $request->file() + 'mimes:')
+│   ├── uploads/storage.ts     # save/delete files on disk (≈ Storage facade)
 │   ├── security/password.ts   # Argon2id hash/verify (≈ Hash::make / Hash::check)
 │   ├── security/tokens.ts     # Sign/verify JWTs, generate and hash refresh tokens
 │   ├── types/express.d.ts     # Adds req.user to Express' Request type
 │   └── validation/parse.ts    # parse(schema, data) ≈ $request->validate()
 └── modules/
     ├── auth/                  # register, login, refresh (rotation + reuse detection), logout
-    ├── users/                 # /me and admin user list
+    ├── users/                 # /me, avatar upload and admin user list
     ├── tasks/                 # routes → controller → service → repository, + task.schemas.ts (Zod)
+    ├── attachments/           # nested under /tasks/:taskId/attachments
     └── categories/            # same layers
 ```
+
+## What I learned in Stage 6, part 1: pagination and uploads
+
+| Laravel | This project |
+| --- | --- |
+| `->paginate(15)` | `paginationSchema` + `skip`/`take` + `count()` in one transaction |
+| `current_page`, `per_page`, `total`, `last_page` | `meta: { page, perPage, total, totalPages }` |
+| `->where('title', 'ilike', "%$q%")` | `{ title: { contains: q, mode: 'insensitive' } }` |
+| `->orderBy($column, $direction)` | `sort=-dueDate`, checked against a fixed list (never a raw column name from the user) |
+| `$request->file('avatar')` | `multer` puts it in `req.file` |
+| `'file|mimes:jpg,png|max:2048'` | `limits.fileSize` + `validateFile()` with `file-type` |
+| `$file->store('avatars', 'public')` | `saveFile('avatars', buffer, ext)` with a random UUID name |
+| `Storage::download($path, $name)` | `res.download(path, originalName)` |
+| `php artisan storage:link` | `express.static('/uploads/avatars')` |
+| `->withCount('attachments')` | `_count: { select: { attachments: true } }` |
+
+Things worth remembering:
+
+- **Never trust the file name or Content-Type** from the client. Check the real bytes.
+- **Never use the uploaded file name on disk.** It could be `../../.env`.
+- **The database deletes rows on cascade, but not files.** Deleting a task must also delete its files.
+- **helmet blocks cross-origin images by default** (`Cross-Origin-Resource-Policy: same-origin`). Avatars set it to `cross-origin` so a frontend on another port can show them.
 
 ## What I learned in Stage 5: Auth vs Sanctum
 

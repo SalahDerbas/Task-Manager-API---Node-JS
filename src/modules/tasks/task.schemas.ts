@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TaskPriority, TaskStatus } from '../../generated/prisma/client.ts';
+import { paginationSchema } from '../../shared/http/pagination.ts';
 
 // ≈ StoreTaskRequest و UpdateTaskRequest بـ Laravel، بس بملف واحد
 // الـ enums جاية من Prisma مباشرة: إذا ضفت حالة جديدة بالـ schema.prisma، الـ validation بيعرف فيها لحاله
@@ -42,8 +43,14 @@ export const updateTaskSchema = z
     error: 'Provide at least one field to update',
   });
 
+// الحقول اللي مسموح نرتّب فيها. "-" بالأول = تنازلي (نفس أسلوب JSON:API و spatie/laravel-query-builder)
+export const TASK_SORTS = ['createdAt', 'dueDate', 'priority', 'title'] as const;
+const sortValues = TASK_SORTS.flatMap((field) => [field, `-${field}`] as const);
+
 // Query string دايماً نص، فـ coerce بيحوّل "5" لـ 5
-export const taskFiltersSchema = z.object({
+// ≈ GET /api/tasks?q=report&status=todo&sort=-dueDate&page=2&perPage=10
+export const taskFiltersSchema = paginationSchema.extend({
+  q: z.string().trim().min(1, 'q cannot be empty').max(100, 'q must be at most 100 characters').optional(),
   status: status.optional(),
   priority: priority.optional(),
   categoryId: z.coerce
@@ -51,4 +58,6 @@ export const taskFiltersSchema = z.object({
     .int()
     .positive('categoryId must be a positive integer')
     .optional(),
+  // ⚠️ قائمة ثابتة، مش أي نص: ما منمرّر اسم عمود من المستخدم للـ query مباشرة
+  sort: z.enum(sortValues, { error: `sort must be one of: ${sortValues.join(', ')}` }).default('-createdAt'),
 });

@@ -10,6 +10,7 @@ export const publicUserSelect = {
   name: true,
   email: true,
   role: true,
+  avatarUrl: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.UserSelect;
@@ -29,6 +30,10 @@ export const userRepository = {
       select: { ...publicUserSelect, _count: { select: { tasks: true } } },
       orderBy: { createdAt: 'desc' },
     });
+  },
+
+  updateAvatar(id: number, avatarUrl: string | null, db: Db = prisma) {
+    return db.user.update({ where: { id }, data: { avatarUrl }, select: publicUserSelect });
   },
 
   create(data: { name: string; email: string; passwordHash: string; role?: Role }, db: Db = prisma) {

@@ -42,6 +42,8 @@ model User {
   email        String   @unique @db.VarChar(255)
   passwordHash String   @map("password_hash") // ⚠️ ما منخزّن كلمة السر نفسها أبداً، بس الـ hash
   role         Role     @default(user)
+  // رابط الصورة الشخصية (≈ Storage::url($path))، null إذا ما في صورة
+  avatarUrl    String?  @map("avatar_url") @db.VarChar(255)
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
@@ -90,9 +92,28 @@ model Task {
   // Prisma بيعمل جدول الربط لحاله (_CategoryToTask)
   categories Category[]
 
+  // ≈ hasMany(Attachment::class)
+  attachments Attachment[]
+
   @@index([userId])
   @@index([status])
   @@map("tasks")
+}
+
+// ملفات مرفقة بالمهمة. الملف نفسه على القرص، وهون بس معلوماته (≈ جدول media بـ Spatie)
+model Attachment {
+  id           Int      @id @default(autoincrement())
+  originalName String   @map("original_name") @db.VarChar(255) // الاسم اللي رفعه المستخدم، للعرض والتحميل بس
+  storedName   String   @unique @map("stored_name") @db.VarChar(100) // اسم عشوائي على القرص
+  mimeType     String   @map("mime_type") @db.VarChar(100)
+  size         Int // بالـ bytes
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  taskId Int  @map("task_id")
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@map("attachments")
 }
 
 model Category {

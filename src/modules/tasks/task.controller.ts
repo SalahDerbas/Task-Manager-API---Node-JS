@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { currentUser } from '../../middlewares/authenticate.ts';
-import { created, noContent, ok } from '../../shared/http/api-response.ts';
+import { created, noContent, ok, paginated } from '../../shared/http/api-response.ts';
 import { idParamSchema, parse } from '../../shared/validation/parse.ts';
 import { createTaskSchema, taskFiltersSchema, updateTaskSchema } from './task.schemas.ts';
 import { taskService } from './task.service.ts';
@@ -10,7 +10,8 @@ import { taskService } from './task.service.ts';
 export const taskController = {
   async index(req: Request, res: Response): Promise<void> {
     const filters = parse(taskFiltersSchema, req.query, 400);
-    ok(res, await taskService.list(filters, currentUser(req)));
+    const { items, meta } = await taskService.list(filters, currentUser(req));
+    paginated(res, items, meta);
   },
 
   async show(req: Request, res: Response): Promise<void> {

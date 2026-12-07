@@ -70,6 +70,21 @@ async function main(): Promise<void> {
       },
     ];
 
+    // 20 مهمة إضافية لـ Salah مشان نجرّب الـ pagination والبحث والترتيب
+    const statuses = ['todo', 'in_progress', 'done'] as const;
+    const priorities = ['low', 'medium', 'high'] as const;
+    const topics = ['Report', 'Meeting', 'Bug fix', 'Code review', 'Deploy'];
+    for (let i = 1; i <= 20; i++) {
+      tasks.push({
+        title: `${topics[i % topics.length]} #${i}`,
+        status: statuses[i % statuses.length] ?? 'todo',
+        priority: priorities[i % priorities.length] ?? 'medium',
+        dueDate: new Date(Date.now() + i * 24 * 60 * 60 * 1000),
+        userId: salah.id,
+        categoryIds: [i % 2 === 0 ? work.id : learning.id],
+      });
+    }
+
     for (const { categoryIds, ...task } of tasks) {
       await tx.task.create({
         data: { ...task, categories: { connect: categoryIds.map((id) => ({ id })) } },

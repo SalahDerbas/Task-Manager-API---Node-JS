@@ -1,4 +1,5 @@
 import type { Response } from 'express';
+import type { PaginationMeta } from './pagination.ts';
 
 // صيغة رد موحّدة لكل الـ API (≈ API Resources / response()->json())
 // نجاح: { success: true, data }
@@ -14,4 +15,9 @@ export function created(res: Response, data: unknown): void {
 
 export function noContent(res: Response): void {
   res.status(204).end();
+}
+
+// ≈ return TaskResource::collection($tasks->paginate()) : البيانات + meta
+export function paginated(res: Response, data: unknown[], meta: PaginationMeta): void {
+  res.status(200).json({ success: true, data, meta });
 }

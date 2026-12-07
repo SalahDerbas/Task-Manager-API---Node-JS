@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
+import { folderPath } from './shared/uploads/storage.ts';
 import { env } from './config/env.ts';
 import { prisma } from './lib/prisma.ts';
 import { errorHandler } from './middlewares/error-handler.ts';
@@ -24,7 +25,7 @@ export function createApp(): express.Express {
     cors({
       // ≈ config/cors.php: مين من الـ frontends مسموحله يستدعي الـ API من المتصفح
       origin: env.corsOrigins,
-      methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
       allowedHeaders: ['Content-Type', 'Authorization'],
     }),
   );
@@ -48,6 +49,22 @@ export function createApp(): express.Express {
       uptime: process.uptime(),
     });
   });
+
+  // ≈ php artisan storage:link: الصور الشخصية عامة، فمنخدمها كملفات static
+  // ⚠️ المرفقات (attachments) لأ: هي خاصة وبتنزل بس عن طريق API بيتحقق من الصلاحيات
+  app.use(
+    '/uploads/avatars',
+    express.static(folderPath('avatars'), {
+      index: false, // ما في عرض لمحتوى المجلد
+      dotfiles: 'deny',
+      maxAge: '7d', // الاسم عشوائي وما بيتغير، فالمتصفح بيقدر يخزّنها
+      setHeaders: (res) => {
+        // helmet بيمنع صفحات من دومين تاني تعرض ملفاتنا. الـ frontend على بورت تاني، فمنسمحله هون بس
+        res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      },
+    }),
+  );
+
   app.use('/api', apiRateLimit, apiRoutes);
 
   // 4) آخر شي: 404 ثم error handler

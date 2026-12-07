@@ -1,5 +1,8 @@
 import { prisma } from '../../lib/prisma.ts';
 import { AppError } from '../../shared/errors/app-error.ts';
+import { buildMeta } from '../../shared/http/pagination.ts';
+import { deleteFiles } from '../../shared/uploads/storage.ts';
+import { attachmentRepository } from '../attachments/attachment.repository.ts';
 import { categoryRepository } from '../categories/category.repository.ts';
 import { taskRepository } from './task.repository.ts';
 import type { Actor, CreateTaskInput, TaskFilters, UpdateTaskInput } from './task.types.ts';
@@ -37,8 +40,9 @@ async function assertCategoriesExist(categoryIds: number[] | undefined, db: Db):
 }
 
 export const taskService = {
-  list(filters: TaskFilters, actor: Actor) {
-    return taskRepository.findMany(filters, isAdmin(actor) ? undefined : actor.id);
+  async list(filters: TaskFilters, actor: Actor) {
+    const { items, total } = await taskRepository.findPage(filters, isAdmin(actor) ? undefined : actor.id);
+    return { items, meta: buildMeta(filters, total) };
   },
 
   getById(id: number, actor: Actor) {
@@ -61,8 +65,12 @@ export const taskService = {
     });
   },
 
+  // الـ DB بتحذف سجلات المرفقات لحالها (onDelete: Cascade)، بس الملفات على القرص لأ
+  // فمنجيب أسماءها قبل الحذف، ومنمسحها بعد ما ينجح
   async remove(id: number, actor: Actor): Promise<void> {
     await findOwnedTask(id, actor);
+    const storedNames = await attachmentRepository.findStoredNamesByTask(id);
     await taskRepository.delete(id);
+    await deleteFiles('attachments', storedNames);
   },
 };
