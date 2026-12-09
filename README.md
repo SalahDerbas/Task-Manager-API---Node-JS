@@ -17,25 +17,29 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 - [x] **Stage 5:** Auth and security: JWT (access + refresh), roles, helmet, CORS, rate limiting
 - [x] **Stage 6, part 1:** Pagination, sorting, search and file uploads (avatars + task attachments)
 - [x] **Stage 6, part 2:** Redis cache, BullMQ queues, welcome and reminder emails, scheduled jobs
-- [ ] **Stage 7:** Tests (Vitest + Supertest), logging (Pino), Swagger docs, ESLint
+- [x] **Stage 7:** Tests (Vitest + Supertest), structured logging (Pino), Swagger docs, lint and format (Biome)
 - [ ] **Stage 8:** Docker, Docker Compose and GitHub Actions CI
 - [ ] **Stage 9:** Rebuild in NestJS and compare
 
 ## Tech stack (current stage)
 
-| | |
-| --- | --- |
-| Runtime | Node.js 24.12+ (runs `.ts` files natively with type stripping) |
-| Language | TypeScript 7 |
-| HTTP | Express 5 (Stage 1 used the raw `node:http` module) |
-| Database | PostgreSQL 17 + Prisma 7 (driver adapter `@prisma/adapter-pg`) |
-| Validation | Zod 4 (request bodies, query strings, route params and environment variables) |
-| Auth | JWT access tokens (`jose`) + rotating refresh tokens stored in PostgreSQL, Argon2id passwords (`@node-rs/argon2`) |
-| Security | `helmet`, `cors`, `express-rate-limit`, role-based access (admin / user), per-user task ownership |
-| Uploads | `multer` (multipart parsing, size limits) + `file-type` (checks the real file type from its bytes), stored on local disk |
-| Cache | Redis via `ioredis`, with a `remember()` helper (≈ `Cache::remember`) that falls back to the database if Redis is down |
-| Queues | BullMQ: a `mail` queue (retries with backoff) and a `reminders` queue with an hourly job scheduler, processed by a separate worker |
-| Email | `nodemailer` over SMTP. Mailpit catches every email in development |
+|            |                                                                                                                                    |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Runtime    | Node.js 24.12+ (runs `.ts` files natively with type stripping)                                                                     |
+| Language   | TypeScript 7                                                                                                                       |
+| HTTP       | Express 5 (Stage 1 used the raw `node:http` module)                                                                                |
+| Database   | PostgreSQL 17 + Prisma 7 (driver adapter `@prisma/adapter-pg`)                                                                     |
+| Validation | Zod 4 (request bodies, query strings, route params and environment variables)                                                      |
+| Auth       | JWT access tokens (`jose`) + rotating refresh tokens stored in PostgreSQL, Argon2id passwords (`@node-rs/argon2`)                  |
+| Security   | `helmet`, `cors`, `express-rate-limit`, role-based access (admin / user), per-user task ownership                                  |
+| Uploads    | `multer` (multipart parsing, size limits) + `file-type` (checks the real file type from its bytes), stored on local disk           |
+| Cache      | Redis via `ioredis`, with a `remember()` helper (≈ `Cache::remember`) that falls back to the database if Redis is down             |
+| Queues     | BullMQ: a `mail` queue (retries with backoff) and a `reminders` queue with an hourly job scheduler, processed by a separate worker |
+| Email      | `nodemailer` over SMTP. Mailpit catches every email in development                                                                 |
+| Tests      | Vitest + Supertest: 68 unit and integration tests against a real test database, 80%+ coverage                                     |
+| Logging    | Pino: JSON in production, one readable line in development, a request id on every log line, secrets redacted                     |
+| Docs       | OpenAPI 3.1 generated from the same Zod schemas used for validation, served with Swagger UI at `/docs`                            |
+| Lint       | Biome (lint + format in one tool)                                                                                                  |
 
 ## Getting started
 
@@ -53,6 +57,23 @@ npm run worker                   # queues + scheduler (terminal 2) ≈ queue:wor
 
 Open **http://localhost:8025** to see the emails the app sends (Mailpit catches them, nothing reaches a real inbox).
 
+Open **http://localhost:3000/docs** for the interactive API docs (Swagger UI). Log in with `POST /api/auth/login`, click **Authorize** and paste the access token.
+
+## Tests
+
+```bash
+docker compose up -d       # tests need PostgreSQL and Redis running
+npm test                   # all tests (≈ php artisan test)
+npm run test:watch         # re-run on every save
+npm run test:coverage      # + coverage report in coverage/index.html
+npm run lint               # Biome: lint + format check (≈ pint --test)
+npm run lint:fix           # fix what can be fixed automatically (≈ pint)
+```
+
+- Tests use their own database, `task_manager_test`, created and migrated automatically (`.env.test`, ≈ `.env.testing`). Its name must end with `_test`, so the tests can never wipe your dev database.
+- Every test starts from empty tables (≈ `RefreshDatabase`) and uses factories in `tests/helpers/factories.ts` (≈ model factories).
+- Emails and queues are faked with `vi.mock()` where it matters (≈ `Mail::fake()` and `Queue::fake()`).
+
 Set `JWT_ACCESS_SECRET` in `.env` to a long random value (≈ `php artisan key:generate`):
 
 ```bash
@@ -61,10 +82,10 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 
 Demo accounts created by the seed:
 
-| Email | Password | Role |
-| --- | --- | --- |
+| Email               | Password     | Role  |
+| ------------------- | ------------ | ----- |
 | `admin@example.com` | `Admin12345` | admin |
-| `user@example.com` | `User12345` | user |
+| `user@example.com`  | `User12345`  | user  |
 
 Already have PostgreSQL installed? Skip `docker compose` and set `DATABASE_URL` in `.env`.
 
@@ -72,55 +93,56 @@ The server runs on `http://localhost:3000`.
 
 ### Viewing the database (≈ phpMyAdmin)
 
-| Tool | How to open | Notes |
-| --- | --- | --- |
-| Prisma Studio | `npm run db:studio` → http://localhost:5555 | Quickest. Browse and edit rows |
-| pgAdmin | `docker compose --profile tools up -d` → http://localhost:5050 | Full admin UI. The server is pre-configured, password `taskmanager` |
-| Any SQL client | Host `localhost`, port `5432`, user/password/db from `.env` | DBeaver, TablePlus, DataGrip... |
+| Tool           | How to open                                                    | Notes                                                               |
+| -------------- | -------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Prisma Studio  | `npm run db:studio` → http://localhost:5555                    | Quickest. Browse and edit rows                                      |
+| pgAdmin        | `docker compose --profile tools up -d` → http://localhost:5050 | Full admin UI. The server is pre-configured, password `taskmanager` |
+| Any SQL client | Host `localhost`, port `5432`, user/password/db from `.env`    | DBeaver, TablePlus, DataGrip...                                     |
 
-| Script | What it does | Laravel equivalent |
-| --- | --- | --- |
-| `npm run dev` | Start with auto-restart on file changes | `php artisan serve` |
-| `npm run debug` | Same as dev, with the inspector open for VS Code breakpoints | Xdebug |
-| `npm run typecheck` | Type-check without running | PHPStan |
-| `npm run build` / `npm start` | Compile to `dist/` and run it like production | |
-| `npm run db:migrate` | Create a migration from schema changes and apply it | `make:migration` + `migrate` |
-| `npm run db:deploy` | Apply pending migrations (production / CI) | `migrate --force` |
-| `npm run db:seed` | Run `prisma/seed.ts` | `db:seed` |
-| `npm run db:reset` | Drop everything, re-run migrations and seed | `migrate:fresh --seed` |
-| `npm run db:studio` | Browse the data in the browser | TablePlus / Tinker |
+| Script                        | What it does                                                 | Laravel equivalent           |
+| ----------------------------- | ------------------------------------------------------------ | ---------------------------- |
+| `npm run dev`                 | Start with auto-restart on file changes                      | `php artisan serve`          |
+| `npm run debug`               | Same as dev, with the inspector open for VS Code breakpoints | Xdebug                       |
+| `npm run typecheck`           | Type-check without running                                   | PHPStan                      |
+| `npm run build` / `npm start` | Compile to `dist/` and run it like production                |                              |
+| `npm run db:migrate`          | Create a migration from schema changes and apply it          | `make:migration` + `migrate` |
+| `npm run db:deploy`           | Apply pending migrations (production / CI)                   | `migrate --force`            |
+| `npm run db:seed`             | Run `prisma/seed.ts`                                         | `db:seed`                    |
+| `npm run db:reset`            | Drop everything, re-run migrations and seed                  | `migrate:fresh --seed`       |
+| `npm run db:studio`           | Browse the data in the browser                               | TablePlus / Tinker           |
 
-## API (Stage 6, part 1)
+## API
 
 All `/api/*` routes except `/api/auth/*` need `Authorization: Bearer <accessToken>`.
 
-| Method | Path | Who | Description | Success |
-| --- | --- | --- | --- | --- |
-| GET | `/health` | Anyone | API and database health | 200 |
-| POST | `/api/auth/register` | Anyone | Create an account, returns user + tokens | 201 |
-| POST | `/api/auth/login` | Anyone | Returns user + tokens | 200 |
-| POST | `/api/auth/refresh` | Anyone with a refresh token | Rotates the refresh token, returns new tokens | 200 |
-| POST | `/api/auth/logout` | Anyone with a refresh token | Revokes the session | 204 |
-| GET | `/api/users/me` | Logged in | Current user | 200 |
-| PUT | `/api/users/me/avatar` | Logged in | Upload or replace your avatar (`avatar` field, jpg/png/webp, max 2 MB) | 200 |
-| DELETE | `/api/users/me/avatar` | Logged in | Remove your avatar | 204 |
-| GET | `/api/users` | Admin | All users with task counts | 200 |
-| GET | `/api/tasks` | Logged in | Your tasks, paginated (admins see all). See query options below | 200 |
-| POST | `/api/tasks` | Logged in | Create a task owned by you | 201 |
-| GET | `/api/tasks/:id` | Owner or admin | Get one task | 200 |
-| PATCH | `/api/tasks/:id` | Owner or admin | Update any field. `categoryIds` replaces the list (≈ `sync()`) | 200 |
-| DELETE | `/api/tasks/:id` | Owner or admin | Delete a task and its attachment files | 204 |
-| GET | `/api/tasks/:id/attachments` | Owner or admin | List a task's attachments | 200 |
-| POST | `/api/tasks/:id/attachments` | Owner or admin | Upload a file (`file` field, pdf/jpg/png/webp, max 5 MB, 10 per task) | 201 |
-| GET | `/api/tasks/:id/attachments/:attachmentId/download` | Owner or admin | Download with the original file name | 200 |
-| DELETE | `/api/tasks/:id/attachments/:attachmentId` | Owner or admin | Delete an attachment | 204 |
-| GET | `/api/categories` | Logged in | List categories with task counts | 200 |
-| GET | `/api/categories/:id` | Logged in | Get one category | 200 |
-| POST | `/api/categories` | Admin | Create a category | 201 |
-| PATCH | `/api/categories/:id` | Admin | Update a category | 200 |
-| DELETE | `/api/categories/:id` | Admin | Delete a category (its tasks stay) | 204 |
-| GET | `/api/admin/queues` | Admin | Job counts per queue and the scheduled jobs (≈ a tiny Horizon) | 200 |
-| POST | `/api/admin/reminders/run` | Admin | Run the due-soon reminder scan now instead of waiting for the hour | 202 |
+| Method | Path                                                | Who                         | Description                                                            | Success |
+| ------ | --------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------- | ------- |
+| GET    | `/health`                                           | Anyone                      | API, database and Redis health                                         | 200     |
+| GET    | `/docs`                                             | Anyone                      | Swagger UI (`/docs/openapi.json` is the raw OpenAPI document)          | 200     |
+| POST   | `/api/auth/register`                                | Anyone                      | Create an account, returns user + tokens                               | 201     |
+| POST   | `/api/auth/login`                                   | Anyone                      | Returns user + tokens                                                  | 200     |
+| POST   | `/api/auth/refresh`                                 | Anyone with a refresh token | Rotates the refresh token, returns new tokens                          | 200     |
+| POST   | `/api/auth/logout`                                  | Anyone with a refresh token | Revokes the session                                                    | 204     |
+| GET    | `/api/users/me`                                     | Logged in                   | Current user                                                           | 200     |
+| PUT    | `/api/users/me/avatar`                              | Logged in                   | Upload or replace your avatar (`avatar` field, jpg/png/webp, max 2 MB) | 200     |
+| DELETE | `/api/users/me/avatar`                              | Logged in                   | Remove your avatar                                                     | 204     |
+| GET    | `/api/users`                                        | Admin                       | All users with task counts                                             | 200     |
+| GET    | `/api/tasks`                                        | Logged in                   | Your tasks, paginated (admins see all). See query options below        | 200     |
+| POST   | `/api/tasks`                                        | Logged in                   | Create a task owned by you                                             | 201     |
+| GET    | `/api/tasks/:id`                                    | Owner or admin              | Get one task                                                           | 200     |
+| PATCH  | `/api/tasks/:id`                                    | Owner or admin              | Update any field. `categoryIds` replaces the list (≈ `sync()`)         | 200     |
+| DELETE | `/api/tasks/:id`                                    | Owner or admin              | Delete a task and its attachment files                                 | 204     |
+| GET    | `/api/tasks/:id/attachments`                        | Owner or admin              | List a task's attachments                                              | 200     |
+| POST   | `/api/tasks/:id/attachments`                        | Owner or admin              | Upload a file (`file` field, pdf/jpg/png/webp, max 5 MB, 10 per task)  | 201     |
+| GET    | `/api/tasks/:id/attachments/:attachmentId/download` | Owner or admin              | Download with the original file name                                   | 200     |
+| DELETE | `/api/tasks/:id/attachments/:attachmentId`          | Owner or admin              | Delete an attachment                                                   | 204     |
+| GET    | `/api/categories`                                   | Logged in                   | List categories with task counts                                       | 200     |
+| GET    | `/api/categories/:id`                               | Logged in                   | Get one category                                                       | 200     |
+| POST   | `/api/categories`                                   | Admin                       | Create a category                                                      | 201     |
+| PATCH  | `/api/categories/:id`                               | Admin                       | Update a category                                                      | 200     |
+| DELETE | `/api/categories/:id`                               | Admin                       | Delete a category (its tasks stay)                                     | 204     |
+| GET    | `/api/admin/queues`                                 | Admin                       | Job counts per queue and the scheduled jobs (≈ a tiny Horizon)         | 200     |
+| POST   | `/api/admin/reminders/run`                          | Admin                       | Run the due-soon reminder scan now instead of waiting for the hour     | 202     |
 
 Someone else's task returns **404**, not 403, so the API doesn't reveal which ids exist. Attachments follow the same rule.
 
@@ -130,16 +152,20 @@ Someone else's task returns **404**, not 403, so the API doesn't reveal which id
 GET /api/tasks?q=report&status=todo&sort=-dueDate&page=2&perPage=10
 ```
 
-| Param | Default | Description |
-| --- | --- | --- |
-| `page` | `1` | Page number |
-| `perPage` | `15` | Items per page (max 100) |
-| `q` | | Case-insensitive search in title and description |
-| `sort` | `-createdAt` | `createdAt`, `dueDate`, `priority` or `title`. Prefix `-` for descending. Tasks without a due date always come last |
-| `status`, `priority`, `categoryId` | | Filters |
+| Param                              | Default      | Description                                                                                                         |
+| ---------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------- |
+| `page`                             | `1`          | Page number                                                                                                         |
+| `perPage`                          | `15`         | Items per page (max 100)                                                                                            |
+| `q`                                |              | Case-insensitive search in title and description                                                                    |
+| `sort`                             | `-createdAt` | `createdAt`, `dueDate`, `priority` or `title`. Prefix `-` for descending. Tasks without a due date always come last |
+| `status`, `priority`, `categoryId` |              | Filters                                                                                                             |
 
 ```json
-{ "success": true, "data": [ { "id": 7, "title": "Report #5" } ], "meta": { "page": 2, "perPage": 10, "total": 22, "totalPages": 3 } }
+{
+  "success": true,
+  "data": [{ "id": 7, "title": "Report #5" }],
+  "meta": { "page": 2, "perPage": 10, "total": 22, "totalPages": 3 }
+}
 ```
 
 ### Cache, queues and emails
@@ -160,7 +186,10 @@ Validation is done with Zod: unknown fields are dropped, strings are trimmed, an
 Every response uses the same shape:
 
 ```json
-{ "success": true, "data": { "id": 1, "title": "Ship Stage 3", "status": "todo", "categories": [{ "id": 2, "name": "Learning" }] } }
+{
+  "success": true,
+  "data": { "id": 1, "title": "Ship Stage 3", "status": "todo", "categories": [{ "id": 2, "name": "Learning" }] }
+}
 ```
 
 ```json
@@ -176,7 +205,7 @@ Every response uses the same shape:
 }
 ```
 
-A Postman collection with 78 numbered requests and automatic tests is in [`postman/`](postman/task-manager.postman_collection.json). It logs in as a new user, an admin and a second user, and tests ownership, roles, pagination, uploads, the cache and the queues.
+A Postman collection with 80 numbered requests and automatic tests is in [`postman/`](postman/task-manager.postman_collection.json). It logs in as a new user, an admin and a second user, and tests ownership, roles, pagination, uploads, the cache and the queues.
 
 For the upload requests, set Postman's **Settings → General → Working directory** to this project's `postman` folder. The sample files are in `postman/fixtures/`.
 
@@ -190,7 +219,14 @@ prisma/
 ├── migrations/                # Generated SQL migrations, committed to git
 └── seed.ts                    # Sample data (≈ DatabaseSeeder)
 prisma.config.ts               # Prisma CLI config: schema path, migrations, seed, DATABASE_URL
-docker-compose.yml             # PostgreSQL (+ pgAdmin with --profile tools)
+docker-compose.yml             # PostgreSQL, Redis, Mailpit (+ pgAdmin with --profile tools)
+vitest.config.ts               # Test settings (≈ phpunit.xml)
+biome.json                     # Lint + format rules (≈ pint.json)
+tests/
+├── unit/                      # Small functions, no database (≈ tests/Unit)
+├── integration/               # Real HTTP requests through every layer to the database (≈ tests/Feature)
+├── helpers/                   # factories, resetDatabase(), the supertest client
+└── global-setup.ts            # Creates and migrates task_manager_test once
 docker/pgadmin/servers.json    # Pre-configured pgAdmin connection
 src/
 ├── server.ts                  # API entry point: listen + graceful shutdown (DB, Redis, queues)
@@ -201,6 +237,8 @@ src/
 ├── lib/prisma.ts              # One shared PrismaClient (connection pool)
 ├── lib/redis.ts               # One shared Redis connection for the cache
 ├── lib/mailer.ts              # nodemailer SMTP transport (≈ Mail facade)
+├── lib/logger.ts              # Pino logger (≈ Log facade)
+├── docs/                      # OpenAPI document + Swagger UI route
 ├── queues/                    # Queue definitions + helpers to add jobs (≈ dispatching jobs)
 │   ├── mail.queue.ts          # welcome + task-reminder emails, retries with backoff
 │   └── reminders.queue.ts     # hourly job scheduler (≈ $schedule->hourly())
@@ -212,7 +250,7 @@ src/
 │   ├── authenticate.ts        # Bearer JWT → req.user (≈ auth:sanctum)
 │   ├── authorize.ts           # authorize('admin') (≈ can: / role middleware)
 │   ├── rate-limit.ts          # Global + stricter auth limits (≈ throttle)
-│   ├── request-logger.ts
+│   ├── http-logger.ts         # pino-http: one log line per request + X-Request-Id
 │   ├── not-found.ts
 │   └── error-handler.ts       # AppError, Zod, Prisma (P2002 → 409, P2025 → 404), body-parser (400/413)
 ├── shared/
@@ -237,22 +275,46 @@ src/
     └── categories/            # same layers
 ```
 
-## What I learned in Stage 6, part 2: cache, queues and emails
+## What I learned in Stage 7: quality
 
 | Laravel | This project |
 | --- | --- |
-| `Cache::remember($key, $ttl, fn)` | `remember(key, fn, ttl)` in `shared/cache/cache.ts` |
-| `Cache::forget($key)` | `forget(key)` after every change that affects the cached data |
-| `dispatch(new SendWelcomeEmail($user))` | `mailQueue.add('welcome', { userId })` |
-| `php artisan queue:work` | `npm run worker` (a separate Node process) |
-| `public $tries = 3; public $backoff = [5, 10, 20];` | `attempts: 3, backoff: { type: 'exponential', delay: 5000 }` |
-| `failed_jobs` table | failed jobs kept in Redis (`removeOnFail: { count: 500 }`) |
-| `SerializesModels` | jobs carry only the id; the worker loads fresh data |
-| `->afterCommit()` | queue the job after the transaction, not inside it |
-| `$schedule->job(...)->hourly()` + cron | `upsertJobScheduler(id, { pattern: '0 * * * *' })`: no system cron needed |
-| Mailables + Blade | `mail.templates.ts` (escape user input yourself: there's no `{{ }}`) |
-| Mailpit in Sail | Mailpit in `docker-compose.yml` |
-| Horizon | `GET /api/admin/queues` |
+| PHPUnit / Pest | Vitest |
+| `$this->getJson('/api/tasks')` | `api.get('/api/tasks')` with Supertest |
+| `tests/Unit` and `tests/Feature` | `tests/unit` and `tests/integration` |
+| `RefreshDatabase` | `resetDatabase()` in `beforeEach` (TRUNCATE ... RESTART IDENTITY) |
+| `User::factory()->create()` | `createUser()` in `tests/helpers/factories.ts` |
+| `actingAs($user)` | `createUser()` returns a token, then `.set(bearer(token))` |
+| `Mail::fake()` / `Queue::fake()` | `vi.mock()` on the mailer or the queue module |
+| `.env.testing` + `phpunit.xml` | `.env.test` + `vitest.config.ts` |
+| `Log::info()` + `config/logging.php` | `logger.info()` with Pino |
+| L5-Swagger / Scribe | OpenAPI built from the Zod schemas + `swagger-ui-express` |
+| Pint | Biome |
+
+Things worth remembering:
+
+- **A test is only useful if it fails when the code is wrong.** I removed the ownership check on purpose: two tests failed. I removed one cache `forget()`: one test failed.
+- **Never run tests against the dev database.** The setup refuses any database whose name doesn't end with `_test`.
+- **Logs are data, not text.** JSON logs with a request id let you find every line of one request in seconds. Passwords and tokens are always redacted.
+- **One source of truth.** The docs come from the same Zod schemas as the validation, so they can't drift apart.
+- **ESLint isn't used** because `typescript-eslint` doesn't support TypeScript 7 yet (it needs the old JavaScript compiler API). Biome doesn't depend on the TypeScript compiler.
+
+## What I learned in Stage 6, part 2: cache, queues and emails
+
+| Laravel                                             | This project                                                              |
+| --------------------------------------------------- | ------------------------------------------------------------------------- |
+| `Cache::remember($key, $ttl, fn)`                   | `remember(key, fn, ttl)` in `shared/cache/cache.ts`                       |
+| `Cache::forget($key)`                               | `forget(key)` after every change that affects the cached data             |
+| `dispatch(new SendWelcomeEmail($user))`             | `mailQueue.add('welcome', { userId })`                                    |
+| `php artisan queue:work`                            | `npm run worker` (a separate Node process)                                |
+| `public $tries = 3; public $backoff = [5, 10, 20];` | `attempts: 3, backoff: { type: 'exponential', delay: 5000 }`              |
+| `failed_jobs` table                                 | failed jobs kept in Redis (`removeOnFail: { count: 500 }`)                |
+| `SerializesModels`                                  | jobs carry only the id; the worker loads fresh data                       |
+| `->afterCommit()`                                   | queue the job after the transaction, not inside it                        |
+| `$schedule->job(...)->hourly()` + cron              | `upsertJobScheduler(id, { pattern: '0 * * * *' })`: no system cron needed |
+| Mailables + Blade                                   | `mail.templates.ts` (escape user input yourself: there's no `{{ }}`)      |
+| Mailpit in Sail                                     | Mailpit in `docker-compose.yml`                                           |
+| Horizon                                             | `GET /api/admin/queues`                                                   |
 
 Things worth remembering:
 
@@ -264,18 +326,18 @@ Things worth remembering:
 
 ## What I learned in Stage 6, part 1: pagination and uploads
 
-| Laravel | This project |
-| --- | --- |
-| `->paginate(15)` | `paginationSchema` + `skip`/`take` + `count()` in one transaction |
-| `current_page`, `per_page`, `total`, `last_page` | `meta: { page, perPage, total, totalPages }` |
-| `->where('title', 'ilike', "%$q%")` | `{ title: { contains: q, mode: 'insensitive' } }` |
-| `->orderBy($column, $direction)` | `sort=-dueDate`, checked against a fixed list (never a raw column name from the user) |
-| `$request->file('avatar')` | `multer` puts it in `req.file` |
-| `'file|mimes:jpg,png|max:2048'` | `limits.fileSize` + `validateFile()` with `file-type` |
-| `$file->store('avatars', 'public')` | `saveFile('avatars', buffer, ext)` with a random UUID name |
-| `Storage::download($path, $name)` | `res.download(path, originalName)` |
-| `php artisan storage:link` | `express.static('/uploads/avatars')` |
-| `->withCount('attachments')` | `_count: { select: { attachments: true } }` |
+| Laravel                                          | This project                                                                          |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `->paginate(15)`                                 | `paginationSchema` + `skip`/`take` + `count()` in one transaction                     |
+| `current_page`, `per_page`, `total`, `last_page` | `meta: { page, perPage, total, totalPages }`                                          |
+| `->where('title', 'ilike', "%$q%")`              | `{ title: { contains: q, mode: 'insensitive' } }`                                     |
+| `->orderBy($column, $direction)`                 | `sort=-dueDate`, checked against a fixed list (never a raw column name from the user) |
+| `$request->file('avatar')`                       | `multer` puts it in `req.file`                                                        |
+| `'file                                           | mimes:jpg,png                                                                         | max:2048'` | `limits.fileSize` + `validateFile()` with `file-type` |
+| `$file->store('avatars', 'public')`              | `saveFile('avatars', buffer, ext)` with a random UUID name                            |
+| `Storage::download($path, $name)`                | `res.download(path, originalName)`                                                    |
+| `php artisan storage:link`                       | `express.static('/uploads/avatars')`                                                  |
+| `->withCount('attachments')`                     | `_count: { select: { attachments: true } }`                                           |
 
 Things worth remembering:
 
@@ -286,19 +348,19 @@ Things worth remembering:
 
 ## What I learned in Stage 5: Auth vs Sanctum
 
-| Laravel | This project |
-| --- | --- |
+| Laravel                                                     | This project                                                                                             |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Sanctum personal access token (one token, stored in the DB) | Short-lived JWT access token (15 min, not stored) + long-lived refresh token (30 days, hashed in the DB) |
-| `middleware('auth:sanctum')` | `authenticate` middleware, mounted on route groups |
-| `$request->user()` | `currentUser(req)` / `req.user` |
-| `Hash::make()` / `Hash::check()` | `hashPassword()` / `verifyPassword()` with Argon2id (same PHC format as PHP's `PASSWORD_ARGON2ID`) |
-| Policies (`TaskPolicy::view`) | Ownership check in `task.service.ts` |
-| Gates / `can:` / role middleware | `authorize('admin')` |
-| `$hidden = ['password']` | `publicUserSelect`: Prisma has no `$hidden`, so fields are picked explicitly |
-| `throttle:60,1` | `express-rate-limit` (failed logins counted separately) |
-| `config/cors.php` | `cors({ origin: env.corsOrigins })` |
-| `APP_KEY` | `JWT_ACCESS_SECRET`, validated at startup |
-| `AuthenticationException` / `AuthorizationException` | `AppError.unauthorized()` (401) / `AppError.forbidden()` (403) |
+| `middleware('auth:sanctum')`                                | `authenticate` middleware, mounted on route groups                                                       |
+| `$request->user()`                                          | `currentUser(req)` / `req.user`                                                                          |
+| `Hash::make()` / `Hash::check()`                            | `hashPassword()` / `verifyPassword()` with Argon2id (same PHC format as PHP's `PASSWORD_ARGON2ID`)       |
+| Policies (`TaskPolicy::view`)                               | Ownership check in `task.service.ts`                                                                     |
+| Gates / `can:` / role middleware                            | `authorize('admin')`                                                                                     |
+| `$hidden = ['password']`                                    | `publicUserSelect`: Prisma has no `$hidden`, so fields are picked explicitly                             |
+| `throttle:60,1`                                             | `express-rate-limit` (failed logins counted separately)                                                  |
+| `config/cors.php`                                           | `cors({ origin: env.corsOrigins })`                                                                      |
+| `APP_KEY`                                                   | `JWT_ACCESS_SECRET`, validated at startup                                                                |
+| `AuthenticationException` / `AuthorizationException`        | `AppError.unauthorized()` (401) / `AppError.forbidden()` (403)                                           |
 
 Security details worth knowing:
 
@@ -308,65 +370,65 @@ Security details worth knowing:
 
 ## What I learned in Stage 4: Zod vs Form Requests
 
-| Laravel | Zod |
-| --- | --- |
-| `StoreTaskRequest` with `rules()` | `createTaskSchema = z.object({...})` |
-| `'title' => 'required\|string\|min:3\|max:200'` | `title: z.string().trim().min(3).max(200)` |
-| `'status' => 'nullable\|in:todo,done'` | `status: z.enum(TaskStatus).optional()` (enum comes from Prisma) |
-| `'sometimes'` on update | `.optional()` on every field |
-| `$request->validate($rules)` | `parse(schema, req.body)` |
-| `$request->validated()` drops unknown keys | `z.object()` strips unknown keys by default |
-| `$errors->first('title')` | `details.title` in the 422 response |
-| Types come from the Model | `z.output<typeof schema>` gives the TypeScript type for free |
-| `config()` reads `.env` with defaults | `env.ts` validates `.env` with Zod and stops the server if it's wrong |
+| Laravel                                         | Zod                                                                   |
+| ----------------------------------------------- | --------------------------------------------------------------------- |
+| `StoreTaskRequest` with `rules()`               | `createTaskSchema = z.object({...})`                                  |
+| `'title' => 'required\|string\|min:3\|max:200'` | `title: z.string().trim().min(3).max(200)`                            |
+| `'status' => 'nullable\|in:todo,done'`          | `status: z.enum(TaskStatus).optional()` (enum comes from Prisma)      |
+| `'sometimes'` on update                         | `.optional()` on every field                                          |
+| `$request->validate($rules)`                    | `parse(schema, req.body)`                                             |
+| `$request->validated()` drops unknown keys      | `z.object()` strips unknown keys by default                           |
+| `$errors->first('title')`                       | `details.title` in the 422 response                                   |
+| Types come from the Model                       | `z.output<typeof schema>` gives the TypeScript type for free          |
+| `config()` reads `.env` with defaults           | `env.ts` validates `.env` with Zod and stops the server if it's wrong |
 
 The manual validation files went from 191 lines to 96, and the input types are no longer written by hand, so they can't drift away from the rules.
 
 ## What I learned in Stage 3: Prisma vs Eloquent
 
-| Laravel / Eloquent | Prisma |
-| --- | --- |
-| Migrations written by hand + Model classes | One `schema.prisma`; migrations are generated from it |
-| `php artisan migrate` | `npx prisma migrate dev` |
-| `$table->enum('status', [...])` | `enum TaskStatus { ... }` (a real PostgreSQL enum) |
-| `belongsToMany(Category::class)` + pivot migration | `categories Category[]`; Prisma creates the join table |
-| `Task::with('categories')->get()` | `prisma.task.findMany({ include: { categories: true } })` |
-| `whereHas('categories', ...)` | `where: { categories: { some: { id } } }` |
-| `$task->categories()->sync($ids)` | `categories: { set: ids.map((id) => ({ id })) }` |
-| `withCount('tasks')` | `include: { _count: { select: { tasks: true } } }` |
-| `DB::transaction(fn () => ...)` | `prisma.$transaction(async (tx) => ...)` |
-| `findOrFail()` / `ModelNotFoundException` | `findUnique()` + throw, or error `P2025` on update/delete |
-| `QueryException` for duplicates | Error `P2002`, mapped to 409 Conflict |
-| Models are classes with methods | Results are plain typed objects; logic lives in services |
+| Laravel / Eloquent                                 | Prisma                                                    |
+| -------------------------------------------------- | --------------------------------------------------------- |
+| Migrations written by hand + Model classes         | One `schema.prisma`; migrations are generated from it     |
+| `php artisan migrate`                              | `npx prisma migrate dev`                                  |
+| `$table->enum('status', [...])`                    | `enum TaskStatus { ... }` (a real PostgreSQL enum)        |
+| `belongsToMany(Category::class)` + pivot migration | `categories Category[]`; Prisma creates the join table    |
+| `Task::with('categories')->get()`                  | `prisma.task.findMany({ include: { categories: true } })` |
+| `whereHas('categories', ...)`                      | `where: { categories: { some: { id } } }`                 |
+| `$task->categories()->sync($ids)`                  | `categories: { set: ids.map((id) => ({ id })) }`          |
+| `withCount('tasks')`                               | `include: { _count: { select: { tasks: true } } }`        |
+| `DB::transaction(fn () => ...)`                    | `prisma.$transaction(async (tx) => ...)`                  |
+| `findOrFail()` / `ModelNotFoundException`          | `findUnique()` + throw, or error `P2025` on update/delete |
+| `QueryException` for duplicates                    | Error `P2002`, mapped to 409 Conflict                     |
+| Models are classes with methods                    | Results are plain typed objects; logic lives in services  |
 
 Moving from the in-memory `Map` to PostgreSQL only changed the repository files. Controllers and services stayed almost the same, which is exactly why the layers exist.
 
 ## What I learned in Stage 2: Express vs Laravel
 
-| Laravel | Express |
-| --- | --- |
-| `Route::apiResource('tasks', TaskController::class)` | `router.get('/', ...)`, `router.post('/', ...)`... one line per route |
-| `Route::prefix('api')` | `app.use('/api', apiRoutes)` |
-| Middleware `handle($request, $next)` + `return $next($request)` | `(req, res, next) => { ...; next(); }` |
-| Middleware order set in `bootstrap/app.php` | Order of `app.use()` calls, top to bottom |
-| `$request->input('title')` | `req.body.title` (needs `express.json()` first) |
-| `$request->query('status')` | `req.query.status` |
-| Route parameter `{task}` | `:id` in the path, read with `req.params.id` |
-| Exception handler | Error middleware with 4 arguments: `(err, req, res, next)` |
-| `abort(404)` / `findOrFail()` | `throw AppError.notFound()`, caught by the error handler |
-| 405 Method Not Allowed is automatic | Unmatched method falls through to the 404 handler |
+| Laravel                                                         | Express                                                               |
+| --------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `Route::apiResource('tasks', TaskController::class)`            | `router.get('/', ...)`, `router.post('/', ...)`... one line per route |
+| `Route::prefix('api')`                                          | `app.use('/api', apiRoutes)`                                          |
+| Middleware `handle($request, $next)` + `return $next($request)` | `(req, res, next) => { ...; next(); }`                                |
+| Middleware order set in `bootstrap/app.php`                     | Order of `app.use()` calls, top to bottom                             |
+| `$request->input('title')`                                      | `req.body.title` (needs `express.json()` first)                       |
+| `$request->query('status')`                                     | `req.query.status`                                                    |
+| Route parameter `{task}`                                        | `:id` in the path, read with `req.params.id`                          |
+| Exception handler                                               | Error middleware with 4 arguments: `(err, req, res, next)`            |
+| `abort(404)` / `findOrFail()`                                   | `throw AppError.notFound()`, caught by the error handler              |
+| 405 Method Not Allowed is automatic                             | Unmatched method falls through to the 404 handler                     |
 
 Express 5 forwards errors thrown inside `async` handlers to the error handler automatically, so controllers need no `try/catch`.
 
 ## What I learned in Stage 1 (Laravel → Node.js)
 
-| Laravel / PHP | Node.js |
-| --- | --- |
-| Every request starts from scratch (PHP-FPM) | One long-running process serves every request |
-| Many workers, one request each | One thread + the event loop serves thousands |
-| `$user = User::find(1)` blocks the worker | `await` pauses only the current function, not the server |
-| An uncaught exception kills one request | An unhandled rejection can crash the whole server |
-| Static state resets every request | Module-level variables are shared by all users |
+| Laravel / PHP                               | Node.js                                                  |
+| ------------------------------------------- | -------------------------------------------------------- |
+| Every request starts from scratch (PHP-FPM) | One long-running process serves every request            |
+| Many workers, one request each              | One thread + the event loop serves thousands             |
+| `$user = User::find(1)` blocks the worker   | `await` pauses only the current function, not the server |
+| An uncaught exception kills one request     | An unhandled rejection can crash the whole server        |
+| Static state resets every request           | Module-level variables are shared by all users           |
 
 The `playground/` folder has runnable experiments for each of these. For example, `npm run demo:deep -- 3` shows why this prints `1 4 3 2`:
 

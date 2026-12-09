@@ -67,6 +67,7 @@ export async function validateFile(req: Request, field: string, allowed: Allowed
 function cleanFileName(name: string, ext: string): string {
   const cleaned = name
     .replace(/[\\/]/g, '_') // ما في مسارات
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: هون قاصدين نلاقي الـ control characters مشان نشيلها
     .replace(/[\u0000-\u001f\u007f"]/g, '') // ما في control characters ولا "
     .trim()
     .slice(0, 200);

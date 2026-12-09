@@ -1,7 +1,7 @@
 import { mailQueue } from '../../queues/mail.queue.ts';
+import { remindersQueue, runReminderScanNow } from '../../queues/reminders.queue.ts';
 import { AppError } from '../../shared/errors/app-error.ts';
 import { withTimeout } from '../../shared/utils/with-timeout.ts';
-import { remindersQueue, runReminderScanNow } from '../../queues/reminders.queue.ts';
 
 // إذا Redis واقف منرجّع 503 بدل ما الـ request يعلق
 function queuesUnavailable(): never {
@@ -22,7 +22,11 @@ export const adminService = {
     ).catch(queuesUnavailable);
     return {
       queues: { mail, reminders },
-      schedules: schedulers.map((s) => ({ id: s.key, pattern: s.pattern, nextRunAt: s.next ? new Date(s.next) : null })),
+      schedules: schedulers.map((s) => ({
+        id: s.key,
+        pattern: s.pattern,
+        nextRunAt: s.next ? new Date(s.next) : null,
+      })),
     };
   },
 

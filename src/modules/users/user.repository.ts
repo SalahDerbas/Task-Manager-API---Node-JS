@@ -1,5 +1,5 @@
-import { prisma } from '../../lib/prisma.ts';
 import type { Prisma, Role } from '../../generated/prisma/client.ts';
+import { prisma } from '../../lib/prisma.ts';
 
 type Db = Prisma.TransactionClient;
 

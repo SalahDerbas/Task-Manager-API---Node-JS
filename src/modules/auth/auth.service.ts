@@ -1,20 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { env } from '../../config/env.ts';
 import type { Role } from '../../generated/prisma/client.ts';
+import { logger } from '../../lib/logger.ts';
 import { prisma } from '../../lib/prisma.ts';
+import { queueWelcomeEmail } from '../../queues/mail.queue.ts';
 import { AppError } from '../../shared/errors/app-error.ts';
 import { hashPassword, verifyAgainstDummy, verifyPassword } from '../../shared/security/password.ts';
-import {
-  generateRefreshToken,
-  hashToken,
-  refreshTokenExpiry,
-  signAccessToken,
-} from '../../shared/security/tokens.ts';
-import { queueWelcomeEmail } from '../../queues/mail.queue.ts';
+import { generateRefreshToken, hashToken, refreshTokenExpiry, signAccessToken } from '../../shared/security/tokens.ts';
 import { withTimeout } from '../../shared/utils/with-timeout.ts';
 import { userRepository } from '../users/user.repository.ts';
-import { refreshTokenRepository } from './refresh-token.repository.ts';
 import type { LoginInput, RegisterInput } from './auth.schemas.ts';
+import { refreshTokenRepository } from './refresh-token.repository.ts';
 
 type Db = Parameters<typeof refreshTokenRepository.create>[1];
 
@@ -61,7 +57,7 @@ export const authService = {
     try {
       await withTimeout(queueWelcomeEmail(result.user.id), 2_000, 'Queueing the welcome email');
     } catch (error) {
-      console.warn(`Could not queue welcome email for user ${result.user.id}:`, (error as Error).message);
+      logger.warn({ userId: result.user.id, err: error }, 'Could not queue welcome email');
     }
     return result;
   },

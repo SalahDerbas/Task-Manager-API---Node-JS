@@ -21,6 +21,9 @@ const envSchema = z.object({
   // ≈ APP_URL: مشان نبني روابط كاملة للصور
   APP_URL: z.url().default('http://localhost:3000'),
 
+  // ≈ LOG_LEVEL بـ Laravel. بالاختبارات منسكّت الـ logs مشان ما يملوا الشاشة
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
+
   // ≈ config/database.php → redis: للـ cache والـ queues
   REDIS_URL: z
     .string()
@@ -43,7 +46,12 @@ const envSchema = z.object({
   CORS_ORIGINS: z
     .string()
     .default('http://localhost:5173')
-    .transform((value) => value.split(',').map((origin) => origin.trim()).filter(Boolean)),
+    .transform((value) =>
+      value
+        .split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    ),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -70,6 +78,8 @@ export const env = {
   corsOrigins: data.CORS_ORIGINS,
   uploadsDir: path.resolve(data.UPLOADS_DIR),
   appUrl: data.APP_URL.replace(/\/$/, ''),
+  isTest: data.NODE_ENV === 'test',
+  logLevel: data.LOG_LEVEL ?? (data.NODE_ENV === 'test' ? 'silent' : 'info'),
   redisUrl: data.REDIS_URL,
   cacheTtlSeconds: data.CACHE_TTL_SECONDS,
   mail: {

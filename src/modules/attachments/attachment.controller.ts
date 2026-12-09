@@ -7,7 +7,10 @@ import { parse } from '../../shared/validation/parse.ts';
 import { attachmentService } from './attachment.service.ts';
 
 const positiveId = (name: string) =>
-  z.coerce.number({ error: `${name} must be a number` }).int().positive(`${name} must be a positive integer`);
+  z.coerce
+    .number({ error: `${name} must be a number` })
+    .int()
+    .positive(`${name} must be a positive integer`);
 
 // الـ routes متداخلة: /api/tasks/:taskId/attachments/:attachmentId
 const taskParams = z.object({ taskId: positiveId('taskId') });

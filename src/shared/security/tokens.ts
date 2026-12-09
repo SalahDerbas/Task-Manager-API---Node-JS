@@ -28,9 +28,7 @@ export async function signAccessToken({ userId, role }: AccessTokenPayload): Pro
 
 export type AccessTokenError = 'expired' | 'invalid';
 
-export async function verifyAccessToken(
-  token: string,
-): Promise<AccessTokenPayload | AccessTokenError> {
+export async function verifyAccessToken(token: string): Promise<AccessTokenPayload | AccessTokenError> {
   try {
     const { payload } = await jwtVerify(token, secretKey, {
       algorithms: ['HS256'], // ⚠️ دايماً حدّد الخوارزمية، مشان ما حدا يبعت توكن بـ alg: none

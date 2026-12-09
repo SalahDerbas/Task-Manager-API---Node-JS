@@ -1,15 +1,16 @@
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
-import { redis } from './lib/redis.ts';
-import { folderPath } from './shared/uploads/storage.ts';
 import { env } from './config/env.ts';
+import { docsRoutes } from './docs/docs.routes.ts';
 import { prisma } from './lib/prisma.ts';
+import { redis } from './lib/redis.ts';
 import { errorHandler } from './middlewares/error-handler.ts';
+import { httpLogger } from './middlewares/http-logger.ts';
 import { notFound } from './middlewares/not-found.ts';
 import { apiRateLimit } from './middlewares/rate-limit.ts';
-import { requestLogger } from './middlewares/request-logger.ts';
 import { apiRoutes } from './routes.ts';
+import { folderPath } from './shared/uploads/storage.ts';
 
 // ≈ bootstrap/app.php: هون منركّب الـ middlewares والـ routes
 // الترتيب مهم: Express بيمرّق الطلب على الـ middlewares من فوق لتحت
@@ -32,15 +33,21 @@ export function createApp(): express.Express {
   );
 
   // 2) Global middlewares (≈ $middleware->append(...))
-  app.use(requestLogger);
+  app.use(httpLogger);
   app.use(express.json({ limit: '1mb' }));
 
   // 3) Routes
   // Health check بدون rate limit وبدون توكن (بيستخدمه Docker و Load Balancer)
   app.get('/health', async (_req, res) => {
     const [database, cache] = await Promise.all([
-      prisma.$queryRaw`SELECT 1`.then(() => 'up' as const, () => 'down' as const),
-      redis.ping().then(() => 'up' as const, () => 'down' as const),
+      prisma.$queryRaw`SELECT 1`.then(
+        () => 'up' as const,
+        () => 'down' as const,
+      ),
+      redis.ping().then(
+        () => 'up' as const,
+        () => 'down' as const,
+      ),
     ]);
     // بدون قاعدة البيانات الـ API ما بيشتغل (503). بدون Redis بيشتغل بس أبطأ وبدون queues (degraded)
     res.status(database === 'up' ? 200 : 503).json({
@@ -65,6 +72,9 @@ export function createApp(): express.Express {
       },
     }),
   );
+
+  // ≈ /api/documentation بـ l5-swagger
+  app.use('/docs', docsRoutes);
 
   app.use('/api', apiRateLimit, apiRoutes);
 

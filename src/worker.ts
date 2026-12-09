@@ -1,6 +1,7 @@
 import { Worker } from 'bullmq';
 import { processMailJob } from './jobs/mail.processor.ts';
 import { processReminderScan } from './jobs/reminder-scan.processor.ts';
+import { logger as rootLogger } from './lib/logger.ts';
 import { mailer } from './lib/mailer.ts';
 import { prisma } from './lib/prisma.ts';
 import { redis } from './lib/redis.ts';
@@ -11,6 +12,9 @@ import { remindersQueue, scheduleReminderScan } from './queues/reminders.queue.t
 // ≈ php artisan queue:work + php artisan schedule:work
 // process منفصل عن الـ API: إذا الإيميلات بطيئة أو علقت، الـ API ما بيتأثر
 // تشغيل: npm run worker (بـ terminal تاني جنب npm run dev)
+
+// child logger: كل سطر من الـ worker بيطلع معه component=worker
+const logger = rootLogger.child({ component: 'worker' });
 
 const mailWorker = new Worker(QUEUES.mail, processMailJob, {
   connection: queueConnection,
@@ -23,28 +27,34 @@ const remindersWorker = new Worker(QUEUES.reminders, processReminderScan, {
 });
 
 for (const worker of [mailWorker, remindersWorker]) {
-  worker.on('completed', (job, result) => console.log(`[${worker.name}] ✓ ${job.name} #${job.id}: ${result}`));
+  worker.on('completed', (job, result) =>
+    logger.info({ queue: worker.name, job: job.name, jobId: job.id }, `✓ ${result}`),
+  );
   // attemptsMade بيوضح إذا BullMQ رح يعيد المحاولة أو خلص
   worker.on('failed', (job, error) =>
-    console.error(`[${worker.name}] ✗ ${job?.name} #${job?.id} (attempt ${job?.attemptsMade}): ${error.message}`),
+    logger.error(
+      { queue: worker.name, job: job?.name, jobId: job?.id, attempt: job?.attemptsMade, err: error },
+      `✗ ${error.message}`,
+    ),
   );
-  worker.on('error', (error) => console.error(`[${worker.name}] worker error: ${error.message}`));
+  worker.on('error', (error) => logger.error({ queue: worker.name, err: error }, 'Worker error'));
 }
 
 await scheduleReminderScan();
-console.log(`Worker started pid=${process.pid}. Queues: ${QUEUES.mail}, ${QUEUES.reminders}`);
+logger.info(`Worker started. Queues: ${QUEUES.mail}, ${QUEUES.reminders}`);
 
 // Graceful shutdown: منخلّي الـ jobs اللي عم تشتغل تخلص، بعدين منسكّر كل الاتصالات
 // ≈ queue:work بيستنى الـ job الحالي يخلص لما يوصله SIGTERM
 async function shutdown(signal: string): Promise<void> {
-  console.log(`\n${signal} received, finishing running jobs...`);
+  logger.info(`${signal} received, finishing running jobs...`);
   setTimeout(() => process.exit(1), 30_000).unref();
   await Promise.all([mailWorker.close(), remindersWorker.close()]);
   await Promise.all([mailQueue.close(), remindersQueue.close()]);
   mailer.close();
   redis.disconnect();
   await prisma.$disconnect();
-  console.log('Worker stopped cleanly.');
+  logger.info('Worker stopped cleanly.');
+  logger.flush();
   process.exit(0);
 }
 

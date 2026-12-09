@@ -108,7 +108,8 @@ export function errorHandler(err: unknown, req: Request, res: Response, next: Ne
 
   // خطأ غير متوقع = bug. منسجّله كامل، ومنرجّع للمستخدم رسالة عامة
   // ≈ APP_DEBUG: بالتطوير منعرض الرسالة والـ stack، وبالـ production لأ أبداً
-  console.error(`Unexpected error on ${req.method} ${req.originalUrl}:`, err);
+  // req.log = logger فيه الـ request id، فبتلاقي هالخطأ مع باقي الـ logs تبع نفس الـ request
+  req.log.error({ err }, `Unexpected error on ${req.method} ${req.originalUrl}`);
   res.status(500).json({
     success: false,
     error: {

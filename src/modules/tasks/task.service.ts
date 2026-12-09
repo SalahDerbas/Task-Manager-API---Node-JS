@@ -1,6 +1,6 @@
 import { prisma } from '../../lib/prisma.ts';
-import { AppError } from '../../shared/errors/app-error.ts';
 import { cacheKeys, forget } from '../../shared/cache/cache.ts';
+import { AppError } from '../../shared/errors/app-error.ts';
 import { buildMeta } from '../../shared/http/pagination.ts';
 import { deleteFiles } from '../../shared/uploads/storage.ts';
 import { attachmentRepository } from '../attachments/attachment.repository.ts';
@@ -66,8 +66,7 @@ export const taskService = {
       const existing = await findOwnedTask(id, actor, tx);
       await assertCategoriesExist(input.categoryIds, tx);
       // إذا تغيّر الموعد، التذكير القديم ما عاد إله معنى: منسمح بتذكير جديد
-      const dueDateChanged =
-        input.dueDate !== undefined && input.dueDate?.getTime() !== existing.dueDate?.getTime();
+      const dueDateChanged = input.dueDate !== undefined && input.dueDate?.getTime() !== existing.dueDate?.getTime();
       return taskRepository.update(id, { ...input, ...(dueDateChanged && { reminderSentAt: null }) }, tx);
     });
     if (input.categoryIds) await forget(cacheKeys.categoriesList);

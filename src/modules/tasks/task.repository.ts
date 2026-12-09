@@ -1,5 +1,5 @@
-import { prisma } from '../../lib/prisma.ts';
 import type { Prisma } from '../../generated/prisma/client.ts';
+import { prisma } from '../../lib/prisma.ts';
 import { toSkipTake } from '../../shared/http/pagination.ts';
 import type { CreateTaskInput, TaskFilters, UpdateTaskInput } from './task.types.ts';
 

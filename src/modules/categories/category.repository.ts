@@ -1,5 +1,5 @@
-import { prisma } from '../../lib/prisma.ts';
 import type { Prisma } from '../../generated/prisma/client.ts';
+import { prisma } from '../../lib/prisma.ts';
 import type { CreateCategoryInput, UpdateCategoryInput } from './category.types.ts';
 
 type Db = Prisma.TransactionClient;
