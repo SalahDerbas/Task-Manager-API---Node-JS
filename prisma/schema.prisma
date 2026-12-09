@@ -92,6 +92,9 @@ model Task {
   // Prisma بيعمل جدول الربط لحاله (_CategoryToTask)
   categories Category[]
 
+  // وقت ما انبعت إيميل التذكير. null = لسا ما انبعت (منرجّعه null إذا تغيّر الـ dueDate)
+  reminderSentAt DateTime? @map("reminder_sent_at")
+
   // ≈ hasMany(Attachment::class)
   attachments Attachment[]
 

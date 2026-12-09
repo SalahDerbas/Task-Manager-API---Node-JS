@@ -76,7 +76,7 @@ export const taskRepository = {
     });
   },
 
-  update(id: number, input: UpdateTaskInput, db: Db = prisma) {
+  update(id: number, input: UpdateTaskInput & { reminderSentAt?: Date | null }, db: Db = prisma) {
     const { categoryIds, ...data } = input;
     // set ≈ ->categories()->sync($categoryIds)
     return db.task.update({

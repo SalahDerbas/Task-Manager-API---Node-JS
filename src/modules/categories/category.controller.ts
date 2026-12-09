@@ -6,7 +6,10 @@ import { categoryService } from './category.service.ts';
 
 export const categoryController = {
   async index(_req: Request, res: Response): Promise<void> {
-    ok(res, await categoryService.list());
+    const { value, hit } = await categoryService.list();
+    // header للتعلم والتجربة: بتشوف بـ Postman إذا الجواب جاي من Redis أو من الـ DB
+    res.setHeader('X-Cache', hit ? 'HIT' : 'MISS');
+    ok(res, value);
   },
 
   async show(req: Request, res: Response): Promise<void> {

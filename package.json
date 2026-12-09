@@ -1,6 +1,6 @@
 {
   "name": "task-manager-api",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,9 +8,11 @@
   },
   "scripts": {
     "dev": "node --watch --env-file-if-exists=.env src/server.ts",
+    "worker": "node --watch --env-file-if-exists=.env src/worker.ts",
     "debug": "node --inspect --watch --env-file-if-exists=.env src/server.ts",
     "build": "tsc",
     "start": "node --env-file-if-exists=.env dist/server.js",
+    "start:worker": "node --env-file-if-exists=.env dist/worker.js",
     "typecheck": "tsc --noEmit",
     "demo:loop": "node playground/event-loop.ts",
     "demo:async": "node playground/async-basics.ts",
@@ -32,6 +34,7 @@
     "@types/express": "^5.0.6",
     "@types/multer": "^2.3.0",
     "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "prisma": "^7.10.1",
     "typescript": "^7.0.2"
@@ -40,13 +43,16 @@
     "@node-rs/argon2": "^2.2.2",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
+    "bullmq": "^6.7.13",
     "cors": "^2.8.6",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
     "file-type": "^22.3.0",
     "helmet": "^8.3.0",
+    "ioredis": "^6.1.1",
     "jose": "^6.3.0",
     "multer": "^2.5.0",
+    "nodemailer": "^10.6.5",
     "pg": "^8.23.1",
     "zod": "^4.6.7"
   }

@@ -21,6 +21,24 @@ const envSchema = z.object({
   // ≈ APP_URL: مشان نبني روابط كاملة للصور
   APP_URL: z.url().default('http://localhost:3000'),
 
+  // ≈ config/database.php → redis: للـ cache والـ queues
+  REDIS_URL: z
+    .string()
+    .regex(/^rediss?:\/\//, 'REDIS_URL must start with redis://')
+    .default('redis://localhost:6379'),
+  // ≈ CACHE_TTL: كم ثانية بتضل البيانات بالـ cache
+  CACHE_TTL_SECONDS: z.coerce.number().int().min(1).max(86_400).default(300),
+
+  // ≈ config/mail.php: بالتطوير منستخدم Mailpit (بيلقط كل الإيميلات وبيعرضها على http://localhost:8025)
+  SMTP_HOST: z.string().default('localhost'),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASSWORD: z.string().optional(),
+  MAIL_FROM: z.string().default('Task Manager <no-reply@task-manager.local>'),
+
+  // ≈ $schedule->hourly(): كل قديش منفحص المهام اللي موعدها قرّب (صيغة cron)
+  REMINDER_CRON: z.string().default('0 * * * *'),
+
   // ≈ config/cors.php: الـ frontends المسموح إلها تحكي مع الـ API، مفصولة بفاصلة
   CORS_ORIGINS: z
     .string()
@@ -52,4 +70,14 @@ export const env = {
   corsOrigins: data.CORS_ORIGINS,
   uploadsDir: path.resolve(data.UPLOADS_DIR),
   appUrl: data.APP_URL.replace(/\/$/, ''),
+  redisUrl: data.REDIS_URL,
+  cacheTtlSeconds: data.CACHE_TTL_SECONDS,
+  mail: {
+    host: data.SMTP_HOST,
+    port: data.SMTP_PORT,
+    user: data.SMTP_USER,
+    password: data.SMTP_PASSWORD,
+    from: data.MAIL_FROM,
+  },
+  reminderCron: data.REMINDER_CRON,
 } as const;

@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Task Manager API",
-    "description": "Laravel developer learning Node.js: https://github.com/SalahDerbas/Task-Manager-API---Node-JS\n\nStage 6 (part 1): pagination, sorting, search and file uploads, on top of Express 5 + Prisma + PostgreSQL + Zod + JWT auth.\n\nFile uploads: in Postman Settings > General, set the Working directory to the project's `postman` folder (the requests use fixtures/avatar.png, fixtures/document.pdf and fixtures/fake-image.png).\n\nRun `npm run db:seed` (creates admin@example.com and user@example.com), then `npm run dev`, then run the whole collection in order. The collection uses Bearer {{userAccessToken}} by default; admin and other-user requests override it.",
+    "description": "Laravel developer learning Node.js: https://github.com/SalahDerbas/Task-Manager-API---Node-JS\n\nStage 6: pagination, search, file uploads, Redis cache, BullMQ queues and emails, on top of Express 5 + Prisma + PostgreSQL + Zod + JWT auth.\n\nBefore running: `docker compose up -d` (PostgreSQL, Redis, Mailpit), then `npm run dev` and `npm run worker` in two terminals. Emails show up in Mailpit at http://localhost:8025.\n\nFile uploads: in Postman Settings > General, set the Working directory to the project's `postman` folder (the requests use fixtures/avatar.png, fixtures/document.pdf and fixtures/fake-image.png).\n\nRun `npm run db:seed` (creates admin@example.com and user@example.com), then `npm run dev`, then run the whole collection in order. The collection uses Bearer {{userAccessToken}} by default; admin and other-user requests override it.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -79,10 +79,10 @@
   "item": [
     {
       "id": "b4bddff3-3249-49f8-87c9-6dfcdf625bef",
-      "name": "Health",
+      "name": "1. Health",
       "item": [
         {
-          "name": "Health check (API + database) (200)",
+          "name": "01 Health check (API + database + Redis) (200)",
           "event": [
             {
               "listen": "test",
@@ -90,7 +90,8 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('Database is up', () => pm.expect(pm.response.json().database).to.eql('up'));"
+                  "pm.test('Database is up', () => pm.expect(pm.response.json().database).to.eql('up'));",
+                  "pm.test('Redis is up', () => pm.expect(pm.response.json().redis).to.eql('up'));"
                 ]
               }
             }
@@ -107,10 +108,10 @@
     },
     {
       "id": "5b1c2d3e-4f50-4a61-8b72-9c83d4e5f601",
-      "name": "Auth",
+      "name": "2. Auth",
       "item": [
         {
-          "name": "Register new user (201)",
+          "name": "02 Register new user (201)",
           "event": [
             {
               "listen": "prerequest",
@@ -162,7 +163,7 @@
           }
         },
         {
-          "name": "Register with an existing email (409)",
+          "name": "03 Register with an existing email (409)",
           "event": [
             {
               "listen": "test",
@@ -199,7 +200,7 @@
           }
         },
         {
-          "name": "Register with a weak password (422)",
+          "name": "04 Register with a weak password (422)",
           "event": [
             {
               "listen": "test",
@@ -236,7 +237,7 @@
           }
         },
         {
-          "name": "Login with a wrong password (401)",
+          "name": "05 Login with a wrong password (401)",
           "event": [
             {
               "listen": "test",
@@ -273,7 +274,7 @@
           }
         },
         {
-          "name": "Login as admin (200)",
+          "name": "06 Login as admin (200)",
           "event": [
             {
               "listen": "test",
@@ -312,7 +313,7 @@
           }
         },
         {
-          "name": "Login as another user (200)",
+          "name": "07 Login as another user (200)",
           "event": [
             {
               "listen": "test",
@@ -349,7 +350,7 @@
           }
         },
         {
-          "name": "Refresh tokens (rotation) (200)",
+          "name": "08 Refresh tokens (rotation) (200)",
           "event": [
             {
               "listen": "prerequest",
@@ -399,7 +400,7 @@
           }
         },
         {
-          "name": "Reuse the old refresh token (401)",
+          "name": "09 Reuse the old refresh token (401)",
           "event": [
             {
               "listen": "test",
@@ -436,7 +437,7 @@
           }
         },
         {
-          "name": "Login again after the session was revoked (200)",
+          "name": "10 Login again after the session was revoked (200)",
           "event": [
             {
               "listen": "test",
@@ -478,10 +479,10 @@
     },
     {
       "id": "6c2d3e4f-5061-4b72-8c83-ad94e5f60712",
-      "name": "Users",
+      "name": "3. Users",
       "item": [
         {
-          "name": "Get my profile (200)",
+          "name": "11 Get my profile (200)",
           "event": [
             {
               "listen": "test",
@@ -502,7 +503,7 @@
           }
         },
         {
-          "name": "Get my profile without a token (401)",
+          "name": "12 Get my profile without a token (401)",
           "event": [
             {
               "listen": "test",
@@ -523,7 +524,7 @@
           }
         },
         {
-          "name": "Get my profile with an invalid token (401)",
+          "name": "13 Get my profile with an invalid token (401)",
           "event": [
             {
               "listen": "test",
@@ -551,7 +552,7 @@
           }
         },
         {
-          "name": "List users as admin (200)",
+          "name": "14 List users as admin (200)",
           "event": [
             {
               "listen": "test",
@@ -579,7 +580,7 @@
           }
         },
         {
-          "name": "List users as a normal user (403)",
+          "name": "15 List users as a normal user (403)",
           "event": [
             {
               "listen": "test",
@@ -597,7 +598,7 @@
           }
         },
         {
-          "name": "Upload avatar (200)",
+          "name": "16 Upload avatar (200)",
           "event": [
             {
               "listen": "test",
@@ -628,7 +629,7 @@
           }
         },
         {
-          "name": "Avatar is publicly reachable (200)",
+          "name": "17 Avatar is publicly reachable (200)",
           "event": [
             {
               "listen": "test",
@@ -650,7 +651,7 @@
           }
         },
         {
-          "name": "Upload a fake image as avatar (415)",
+          "name": "18 Upload a fake image as avatar (415)",
           "event": [
             {
               "listen": "test",
@@ -679,7 +680,7 @@
           }
         },
         {
-          "name": "Upload a PDF as avatar (415)",
+          "name": "19 Upload a PDF as avatar (415)",
           "event": [
             {
               "listen": "test",
@@ -707,7 +708,7 @@
           }
         },
         {
-          "name": "Upload avatar without a file (422)",
+          "name": "20 Upload avatar without a file (422)",
           "event": [
             {
               "listen": "test",
@@ -725,7 +726,7 @@
           }
         },
         {
-          "name": "Remove avatar (204)",
+          "name": "21 Remove avatar (204)",
           "event": [
             {
               "listen": "test",
@@ -743,7 +744,7 @@
           }
         },
         {
-          "name": "Avatar URL is gone after removal (404)",
+          "name": "22 Avatar URL is gone after removal (404)",
           "event": [
             {
               "listen": "test",
@@ -767,10 +768,10 @@
     },
     {
       "id": "fd11b668-3736-4ba8-a4c4-8db86ee8644e",
-      "name": "Categories",
+      "name": "4. Categories",
       "item": [
         {
-          "name": "List categories (200)",
+          "name": "23 List categories (200)",
           "event": [
             {
               "listen": "test",
@@ -788,7 +789,7 @@
           }
         },
         {
-          "name": "Create category as a normal user (403)",
+          "name": "24 Create category as a normal user (403)",
           "event": [
             {
               "listen": "test",
@@ -821,7 +822,7 @@
           }
         },
         {
-          "name": "Create category as admin (201)",
+          "name": "25 Create category as admin (201)",
           "event": [
             {
               "listen": "prerequest",
@@ -874,7 +875,7 @@
           }
         },
         {
-          "name": "Duplicate category name (409)",
+          "name": "26 Duplicate category name (409)",
           "event": [
             {
               "listen": "test",
@@ -917,7 +918,7 @@
           }
         },
         {
-          "name": "Invalid category (422)",
+          "name": "27 Invalid category (422)",
           "event": [
             {
               "listen": "test",
@@ -960,7 +961,7 @@
           }
         },
         {
-          "name": "Get category (200)",
+          "name": "28 Get category (200)",
           "event": [
             {
               "listen": "test",
@@ -978,7 +979,7 @@
           }
         },
         {
-          "name": "Update category color (200)",
+          "name": "29 Update category color (200)",
           "event": [
             {
               "listen": "test",
@@ -1019,15 +1020,55 @@
               ]
             }
           }
+        },
+        {
+          "name": "30 List categories after a change (cache MISS) (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('The change cleared the cache', () => pm.expect(pm.response.headers.get('X-Cache')).to.eql('MISS'));",
+                  "const mine = pm.response.json().data.find(c => c.id === Number(pm.collectionVariables.get('categoryId')));",
+                  "pm.test('Shows the new color, not stale data', () => pm.expect(mine.color).to.eql('#8b5cf6'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/categories"
+          }
+        },
+        {
+          "name": "31 List categories again (cache HIT) (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Served from Redis', () => pm.expect(pm.response.headers.get('X-Cache')).to.eql('HIT'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/categories"
+          }
         }
       ]
     },
     {
       "id": "d9352e9d-20ce-488f-ab5b-62614b8ab6fb",
-      "name": "Tasks",
+      "name": "5. Tasks",
       "item": [
         {
-          "name": "Create task with category (201)",
+          "name": "32 Create task with category (201)",
           "event": [
             {
               "listen": "test",
@@ -1063,7 +1104,7 @@
           }
         },
         {
-          "name": "Create task with unknown categories (422)",
+          "name": "33 Create task with unknown categories (422)",
           "event": [
             {
               "listen": "test",
@@ -1096,7 +1137,7 @@
           }
         },
         {
-          "name": "Validation errors (422)",
+          "name": "34 Validation errors (422)",
           "event": [
             {
               "listen": "test",
@@ -1130,7 +1171,7 @@
           }
         },
         {
-          "name": "Create task: trims title, ignores unknown fields (201)",
+          "name": "35 Create task: trims title, ignores unknown fields (201)",
           "event": [
             {
               "listen": "test",
@@ -1167,7 +1208,7 @@
           }
         },
         {
-          "name": "List my tasks (200)",
+          "name": "36 List my tasks (200)",
           "event": [
             {
               "listen": "test",
@@ -1187,7 +1228,7 @@
           }
         },
         {
-          "name": "Paginate: 1 per page (200)",
+          "name": "37 Paginate: 1 per page (200)",
           "event": [
             {
               "listen": "test",
@@ -1208,7 +1249,7 @@
           }
         },
         {
-          "name": "Paginate: page past the end (200)",
+          "name": "38 Paginate: page past the end (200)",
           "event": [
             {
               "listen": "test",
@@ -1227,7 +1268,7 @@
           }
         },
         {
-          "name": "Search by title or description (200)",
+          "name": "39 Search by title or description (200)",
           "event": [
             {
               "listen": "test",
@@ -1246,7 +1287,7 @@
           }
         },
         {
-          "name": "Search with no results (200)",
+          "name": "40 Search with no results (200)",
           "event": [
             {
               "listen": "test",
@@ -1265,7 +1306,7 @@
           }
         },
         {
-          "name": "Sort by title A to Z (200)",
+          "name": "41 Sort by title A to Z (200)",
           "event": [
             {
               "listen": "test",
@@ -1285,7 +1326,7 @@
           }
         },
         {
-          "name": "Sort by priority, high first (200)",
+          "name": "42 Sort by priority, high first (200)",
           "event": [
             {
               "listen": "test",
@@ -1304,7 +1345,7 @@
           }
         },
         {
-          "name": "Invalid pagination and sort (400)",
+          "name": "43 Invalid pagination and sort (400)",
           "event": [
             {
               "listen": "test",
@@ -1323,7 +1364,7 @@
           }
         },
         {
-          "name": "Filter by category (200)",
+          "name": "44 Filter by category (200)",
           "event": [
             {
               "listen": "test",
@@ -1341,7 +1382,7 @@
           }
         },
         {
-          "name": "Filter by status and priority (200)",
+          "name": "45 Filter by status and priority (200)",
           "event": [
             {
               "listen": "test",
@@ -1359,7 +1400,7 @@
           }
         },
         {
-          "name": "Invalid filters (400)",
+          "name": "46 Invalid filters (400)",
           "event": [
             {
               "listen": "test",
@@ -1377,7 +1418,7 @@
           }
         },
         {
-          "name": "Get task (200)",
+          "name": "47 Get task (200)",
           "event": [
             {
               "listen": "test",
@@ -1395,7 +1436,7 @@
           }
         },
         {
-          "name": "Another user cannot see my task (404)",
+          "name": "48 Another user cannot see my task (404)",
           "event": [
             {
               "listen": "test",
@@ -1423,7 +1464,7 @@
           }
         },
         {
-          "name": "Another user cannot delete my task (404)",
+          "name": "49 Another user cannot delete my task (404)",
           "event": [
             {
               "listen": "test",
@@ -1451,7 +1492,7 @@
           }
         },
         {
-          "name": "Admin can see any task (200)",
+          "name": "50 Admin can see any task (200)",
           "event": [
             {
               "listen": "test",
@@ -1479,7 +1520,7 @@
           }
         },
         {
-          "name": "Update: done, clear due date and categories (200)",
+          "name": "51 Update: done, clear due date and categories (200)",
           "event": [
             {
               "listen": "test",
@@ -1512,7 +1553,7 @@
           }
         },
         {
-          "name": "Update with empty body (422)",
+          "name": "52 Update with empty body (422)",
           "event": [
             {
               "listen": "test",
@@ -1545,7 +1586,7 @@
           }
         },
         {
-          "name": "Invalid JSON (400)",
+          "name": "53 Invalid JSON (400)",
           "event": [
             {
               "listen": "test",
@@ -1578,7 +1619,7 @@
           }
         },
         {
-          "name": "Invalid id (400)",
+          "name": "54 Invalid id (400)",
           "event": [
             {
               "listen": "test",
@@ -1596,7 +1637,7 @@
           }
         },
         {
-          "name": "Delete task (204)",
+          "name": "55 Delete task (204)",
           "event": [
             {
               "listen": "test",
@@ -1614,7 +1655,7 @@
           }
         },
         {
-          "name": "Delete task again (404)",
+          "name": "56 Delete task again (404)",
           "event": [
             {
               "listen": "test",
@@ -1632,7 +1673,7 @@
           }
         },
         {
-          "name": "Get deleted task (404)",
+          "name": "57 Get deleted task (404)",
           "event": [
             {
               "listen": "test",
@@ -1653,10 +1694,10 @@
     },
     {
       "id": "7d3e4f50-6172-4c83-9d94-be05f6071823",
-      "name": "Attachments",
+      "name": "6. Attachments",
       "item": [
         {
-          "name": "Upload a PDF attachment (201)",
+          "name": "58 Upload a PDF attachment (201)",
           "event": [
             {
               "listen": "test",
@@ -1688,7 +1729,7 @@
           }
         },
         {
-          "name": "Upload an image attachment (201)",
+          "name": "59 Upload an image attachment (201)",
           "event": [
             {
               "listen": "test",
@@ -1716,7 +1757,7 @@
           }
         },
         {
-          "name": "Upload a fake image (415)",
+          "name": "60 Upload a fake image (415)",
           "event": [
             {
               "listen": "test",
@@ -1744,7 +1785,7 @@
           }
         },
         {
-          "name": "Upload with the wrong field name (400)",
+          "name": "61 Upload with the wrong field name (400)",
           "event": [
             {
               "listen": "test",
@@ -1772,7 +1813,7 @@
           }
         },
         {
-          "name": "List attachments (200)",
+          "name": "62 List attachments (200)",
           "event": [
             {
               "listen": "test",
@@ -1791,7 +1832,7 @@
           }
         },
         {
-          "name": "Task shows the attachment count (200)",
+          "name": "63 Task shows the attachment count (200)",
           "event": [
             {
               "listen": "test",
@@ -1810,7 +1851,7 @@
           }
         },
         {
-          "name": "Another user cannot list my attachments (404)",
+          "name": "64 Another user cannot list my attachments (404)",
           "event": [
             {
               "listen": "test",
@@ -1838,7 +1879,7 @@
           }
         },
         {
-          "name": "Another user cannot download my attachment (404)",
+          "name": "65 Another user cannot download my attachment (404)",
           "event": [
             {
               "listen": "test",
@@ -1866,7 +1907,7 @@
           }
         },
         {
-          "name": "Download attachment (200)",
+          "name": "66 Download attachment (200)",
           "event": [
             {
               "listen": "test",
@@ -1886,7 +1927,7 @@
           }
         },
         {
-          "name": "Delete attachment (204)",
+          "name": "67 Delete attachment (204)",
           "event": [
             {
               "listen": "test",
@@ -1904,7 +1945,7 @@
           }
         },
         {
-          "name": "Download deleted attachment (404)",
+          "name": "68 Download deleted attachment (404)",
           "event": [
             {
               "listen": "test",
@@ -1924,11 +1965,113 @@
       ]
     },
     {
-      "id": "3ac95398-5e4d-4053-9ca5-47f765cbf68a",
-      "name": "Cleanup and errors",
+      "id": "8e4f5061-7283-4d94-8ea5-cf1607182934",
+      "name": "7. Background jobs",
       "item": [
         {
-          "name": "Delete extra task (its files are removed too) (204)",
+          "name": "69 Queue stats as admin (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const d = pm.response.json().data;",
+                  "pm.test('Shows both queues', () => pm.expect(d.queues).to.have.all.keys('mail', 'reminders'));",
+                  "pm.test('Hourly reminder schedule is registered (needs npm run worker)', () => pm.expect(d.schedules.map(s => s.id)).to.include('scan-due-tasks'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/admin/queues",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "70 Queue stats as a normal user (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/admin/queues"
+          }
+        },
+        {
+          "name": "71 Run the reminder scan now as admin (202)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 202', () => pm.response.to.have.status(202));",
+                  "pm.test('Returns the job id', () => pm.expect(pm.response.json().data.jobId).to.be.a('string'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/admin/reminders/run",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminAccessToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "72 Run the reminder scan as a normal user (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/admin/reminders/run"
+          }
+        }
+      ]
+    },
+    {
+      "id": "3ac95398-5e4d-4053-9ca5-47f765cbf68a",
+      "name": "8. Cleanup and errors",
+      "item": [
+        {
+          "name": "73 Delete extra task (its files are removed too) (204)",
           "event": [
             {
               "listen": "test",
@@ -1946,7 +2089,7 @@
           }
         },
         {
-          "name": "Delete category as admin (204)",
+          "name": "74 Delete category as admin (204)",
           "event": [
             {
               "listen": "test",
@@ -1974,7 +2117,7 @@
           }
         },
         {
-          "name": "Get deleted category (404)",
+          "name": "75 Get deleted category (404)",
           "event": [
             {
               "listen": "test",
@@ -1992,7 +2135,7 @@
           }
         },
         {
-          "name": "Logout (204)",
+          "name": "76 Logout (204)",
           "event": [
             {
               "listen": "test",
@@ -2028,7 +2171,7 @@
           }
         },
         {
-          "name": "Refresh after logout (401)",
+          "name": "77 Refresh after logout (401)",
           "event": [
             {
               "listen": "test",
@@ -2064,7 +2207,7 @@
           }
         },
         {
-          "name": "Unknown route (404)",
+          "name": "78 Unknown route (404)",
           "event": [
             {
               "listen": "test",

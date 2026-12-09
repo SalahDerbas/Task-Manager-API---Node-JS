@@ -10,6 +10,8 @@ import {
   refreshTokenExpiry,
   signAccessToken,
 } from '../../shared/security/tokens.ts';
+import { queueWelcomeEmail } from '../../queues/mail.queue.ts';
+import { withTimeout } from '../../shared/utils/with-timeout.ts';
 import { userRepository } from '../users/user.repository.ts';
 import { refreshTokenRepository } from './refresh-token.repository.ts';
 import type { LoginInput, RegisterInput } from './auth.schemas.ts';
@@ -47,11 +49,21 @@ export const authService = {
   // إيميل مكرر ← Prisma P2002 ← 409 من الـ error handler
   async register(input: RegisterInput) {
     const passwordHash = await hashPassword(input.password);
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const user = await userRepository.create({ name: input.name, email: input.email, passwordHash }, tx);
       const tokens = await issueTokens(user, randomUUID(), tx);
       return { user, tokens };
     });
+
+    // بعد الـ transaction مش جوّاها: إذا انحط الـ job قبل الـ commit، الـ worker ممكن يدوّر على مستخدم لسا مش موجود
+    // ≈ ->afterCommit() بـ Laravel
+    // وإذا Redis واقف، التسجيل ما لازم يفشل بسبب إيميل ترحيب
+    try {
+      await withTimeout(queueWelcomeEmail(result.user.id), 2_000, 'Queueing the welcome email');
+    } catch (error) {
+      console.warn(`Could not queue welcome email for user ${result.user.id}:`, (error as Error).message);
+    }
+    return result;
   },
 
   async login(input: LoginInput) {

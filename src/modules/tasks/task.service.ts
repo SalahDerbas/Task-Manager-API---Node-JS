@@ -1,5 +1,6 @@
 import { prisma } from '../../lib/prisma.ts';
 import { AppError } from '../../shared/errors/app-error.ts';
+import { cacheKeys, forget } from '../../shared/cache/cache.ts';
 import { buildMeta } from '../../shared/http/pagination.ts';
 import { deleteFiles } from '../../shared/uploads/storage.ts';
 import { attachmentRepository } from '../attachments/attachment.repository.ts';
@@ -50,19 +51,27 @@ export const taskService = {
   },
 
   // ≈ DB::transaction(function () { ... })
-  create(input: CreateTaskInput, actor: Actor) {
-    return prisma.$transaction(async (tx) => {
+  // عدد المهام بكل تصنيف (_count) جزء من الـ cache، فأي تغيير بالمهام لازم يمسحه
+  async create(input: CreateTaskInput, actor: Actor) {
+    const task = await prisma.$transaction(async (tx) => {
       await assertCategoriesExist(input.categoryIds, tx);
       return taskRepository.create(input, actor.id, tx);
     });
+    await forget(cacheKeys.categoriesList);
+    return task;
   },
 
-  update(id: number, input: UpdateTaskInput, actor: Actor) {
-    return prisma.$transaction(async (tx) => {
-      await findOwnedTask(id, actor, tx);
+  async update(id: number, input: UpdateTaskInput, actor: Actor) {
+    const task = await prisma.$transaction(async (tx) => {
+      const existing = await findOwnedTask(id, actor, tx);
       await assertCategoriesExist(input.categoryIds, tx);
-      return taskRepository.update(id, input, tx);
+      // إذا تغيّر الموعد، التذكير القديم ما عاد إله معنى: منسمح بتذكير جديد
+      const dueDateChanged =
+        input.dueDate !== undefined && input.dueDate?.getTime() !== existing.dueDate?.getTime();
+      return taskRepository.update(id, { ...input, ...(dueDateChanged && { reminderSentAt: null }) }, tx);
     });
+    if (input.categoryIds) await forget(cacheKeys.categoriesList);
+    return task;
   },
 
   // الـ DB بتحذف سجلات المرفقات لحالها (onDelete: Cascade)، بس الملفات على القرص لأ
@@ -72,5 +81,6 @@ export const taskService = {
     const storedNames = await attachmentRepository.findStoredNamesByTask(id);
     await taskRepository.delete(id);
     await deleteFiles('attachments', storedNames);
+    await forget(cacheKeys.categoriesList);
   },
 };

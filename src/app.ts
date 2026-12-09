@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
+import { redis } from './lib/redis.ts';
 import { folderPath } from './shared/uploads/storage.ts';
 import { env } from './config/env.ts';
 import { prisma } from './lib/prisma.ts';
@@ -37,15 +38,15 @@ export function createApp(): express.Express {
   // 3) Routes
   // Health check بدون rate limit وبدون توكن (بيستخدمه Docker و Load Balancer)
   app.get('/health', async (_req, res) => {
-    let database: 'up' | 'down' = 'up';
-    try {
-      await prisma.$queryRaw`SELECT 1`;
-    } catch {
-      database = 'down';
-    }
+    const [database, cache] = await Promise.all([
+      prisma.$queryRaw`SELECT 1`.then(() => 'up' as const, () => 'down' as const),
+      redis.ping().then(() => 'up' as const, () => 'down' as const),
+    ]);
+    // بدون قاعدة البيانات الـ API ما بيشتغل (503). بدون Redis بيشتغل بس أبطأ وبدون queues (degraded)
     res.status(database === 'up' ? 200 : 503).json({
-      status: database === 'up' ? 'ok' : 'degraded',
+      status: database === 'up' && cache === 'up' ? 'ok' : 'degraded',
       database,
+      redis: cache,
       uptime: process.uptime(),
     });
   });

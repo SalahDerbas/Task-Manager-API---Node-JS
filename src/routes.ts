@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authenticate } from './middlewares/authenticate.ts';
+import { adminRoutes } from './modules/admin/admin.routes.ts';
 import { authRoutes } from './modules/auth/auth.routes.ts';
 import { categoryRoutes } from './modules/categories/category.routes.ts';
 import { taskRoutes } from './modules/tasks/task.routes.ts';
@@ -15,3 +16,4 @@ apiRoutes.use('/auth', authRoutes);
 apiRoutes.use('/users', authenticate, userRoutes);
 apiRoutes.use('/tasks', authenticate, taskRoutes);
 apiRoutes.use('/categories', authenticate, categoryRoutes);
+apiRoutes.use('/admin', authenticate, adminRoutes);

@@ -1,8 +1,8 @@
-# PostgreSQL للتطوير المحلي (≈ Laravel Sail بس لقاعدة البيانات)
+# PostgreSQL و Redis و Mailpit للتطوير المحلي (≈ Laravel Sail)
 # تشغيل:            docker compose up -d
 # مع pgAdmin:       docker compose --profile tools up -d   ← http://localhost:5050
 # إيقاف:            docker compose --profile tools down
-# بالمرحلة 8 منضيف هون التطبيق نفسه و Redis
+# بالمرحلة 8 منضيف هون التطبيق نفسه
 
 services:
   postgres:
@@ -22,6 +22,31 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # للـ cache والـ queues (BullMQ)
+  redis:
+    image: redis:8-alpine
+    container_name: task-manager-redis
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ≈ Mailpit بـ Laravel Sail: بيلقط كل الإيميلات بدل ما تنبعت فعلاً
+  # SMTP على 1025، والواجهة على http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: task-manager-mailpit
+    restart: unless-stopped
+    ports:
+      - '1025:1025'
+      - '8025:8025'
 
   # ≈ phpMyAdmin بس لـ PostgreSQL. ما بيشتغل إلا مع --profile tools
   pgadmin:
@@ -45,3 +70,4 @@ services:
 
 volumes:
   postgres-data:
+  redis-data:

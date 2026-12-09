@@ -16,7 +16,7 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 - [x] **Stage 4:** Validation with Zod and centralized error handling
 - [x] **Stage 5:** Auth and security: JWT (access + refresh), roles, helmet, CORS, rate limiting
 - [x] **Stage 6, part 1:** Pagination, sorting, search and file uploads (avatars + task attachments)
-- [ ] **Stage 6, part 2:** Redis cache, BullMQ queues, scheduled emails
+- [x] **Stage 6, part 2:** Redis cache, BullMQ queues, welcome and reminder emails, scheduled jobs
 - [ ] **Stage 7:** Tests (Vitest + Supertest), logging (Pino), Swagger docs, ESLint
 - [ ] **Stage 8:** Docker, Docker Compose and GitHub Actions CI
 - [ ] **Stage 9:** Rebuild in NestJS and compare
@@ -33,19 +33,25 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 | Auth | JWT access tokens (`jose`) + rotating refresh tokens stored in PostgreSQL, Argon2id passwords (`@node-rs/argon2`) |
 | Security | `helmet`, `cors`, `express-rate-limit`, role-based access (admin / user), per-user task ownership |
 | Uploads | `multer` (multipart parsing, size limits) + `file-type` (checks the real file type from its bytes), stored on local disk |
+| Cache | Redis via `ioredis`, with a `remember()` helper (≈ `Cache::remember`) that falls back to the database if Redis is down |
+| Queues | BullMQ: a `mail` queue (retries with backoff) and a `reminders` queue with an hourly job scheduler, processed by a separate worker |
+| Email | `nodemailer` over SMTP. Mailpit catches every email in development |
 
 ## Getting started
 
-You need Node.js 24.12+ and PostgreSQL. The easiest way to run PostgreSQL is Docker:
+You need Node.js 24.12+, PostgreSQL and Redis. The easiest way to run them is Docker:
 
 ```bash
 npm install                      # also generates the Prisma client
 cp .env.example .env
-docker compose up -d             # PostgreSQL on localhost:5432
+docker compose up -d             # PostgreSQL :5432, Redis :6379, Mailpit :1025 / :8025
 npm run db:migrate               # create the tables (≈ php artisan migrate)
 npm run db:seed                  # demo users, categories and tasks (≈ php artisan db:seed)
-npm run dev
+npm run dev                      # the API (terminal 1)
+npm run worker                   # queues + scheduler (terminal 2) ≈ queue:work + schedule:work
 ```
+
+Open **http://localhost:8025** to see the emails the app sends (Mailpit catches them, nothing reaches a real inbox).
 
 Set `JWT_ACCESS_SECRET` in `.env` to a long random value (≈ `php artisan key:generate`):
 
@@ -113,6 +119,8 @@ All `/api/*` routes except `/api/auth/*` need `Authorization: Bearer <accessToke
 | POST | `/api/categories` | Admin | Create a category | 201 |
 | PATCH | `/api/categories/:id` | Admin | Update a category | 200 |
 | DELETE | `/api/categories/:id` | Admin | Delete a category (its tasks stay) | 204 |
+| GET | `/api/admin/queues` | Admin | Job counts per queue and the scheduled jobs (≈ a tiny Horizon) | 200 |
+| POST | `/api/admin/reminders/run` | Admin | Run the due-soon reminder scan now instead of waiting for the hour | 202 |
 
 Someone else's task returns **404**, not 403, so the API doesn't reveal which ids exist. Attachments follow the same rule.
 
@@ -133,6 +141,12 @@ GET /api/tasks?q=report&status=todo&sort=-dueDate&page=2&perPage=10
 ```json
 { "success": true, "data": [ { "id": 7, "title": "Report #5" } ], "meta": { "page": 2, "perPage": 10, "total": 22, "totalPages": 3 } }
 ```
+
+### Cache, queues and emails
+
+- `GET /api/categories` is cached in Redis for `CACHE_TTL_SECONDS`. The `X-Cache: HIT | MISS` header shows where the answer came from. Creating, updating or deleting a category or a task clears it.
+- Registering queues a **welcome email**. Every hour, the worker finds tasks due in the next 24 hours and queues one **reminder email** per task (never twice for the same due date).
+- If Redis is down, the API keeps working: the cache is skipped, `/health` reports `degraded`, and registration still succeeds without the welcome email.
 
 ### Files
 
@@ -162,7 +176,7 @@ Every response uses the same shape:
 }
 ```
 
-A Postman collection with 72 requests and automatic tests is in [`postman/`](postman/task-manager.postman_collection.json). It logs in as a new user, an admin and a second user, and tests ownership, roles, pagination and uploads.
+A Postman collection with 78 numbered requests and automatic tests is in [`postman/`](postman/task-manager.postman_collection.json). It logs in as a new user, an admin and a second user, and tests ownership, roles, pagination, uploads, the cache and the queues.
 
 For the upload requests, set Postman's **Settings → General → Working directory** to this project's `postman` folder. The sample files are in `postman/fixtures/`.
 
@@ -179,11 +193,20 @@ prisma.config.ts               # Prisma CLI config: schema path, migrations, see
 docker-compose.yml             # PostgreSQL (+ pgAdmin with --profile tools)
 docker/pgadmin/servers.json    # Pre-configured pgAdmin connection
 src/
-├── server.ts                  # Entry point: listen + graceful shutdown (closes DB connections)
+├── server.ts                  # API entry point: listen + graceful shutdown (DB, Redis, queues)
+├── worker.ts                  # Worker entry point: processes jobs + registers the schedule (≈ queue:work)
 ├── app.ts                     # Builds the Express app: middlewares, routes, error handler
 ├── routes.ts                  # Mounts every module under /api (≈ routes/api.php)
 ├── config/env.ts              # Environment variables validated with Zod (fail fast)
 ├── lib/prisma.ts              # One shared PrismaClient (connection pool)
+├── lib/redis.ts               # One shared Redis connection for the cache
+├── lib/mailer.ts              # nodemailer SMTP transport (≈ Mail facade)
+├── queues/                    # Queue definitions + helpers to add jobs (≈ dispatching jobs)
+│   ├── mail.queue.ts          # welcome + task-reminder emails, retries with backoff
+│   └── reminders.queue.ts     # hourly job scheduler (≈ $schedule->hourly())
+├── jobs/                      # What the worker runs for each job (≈ Job::handle())
+│   ├── mail.processor.ts
+│   └── reminder-scan.processor.ts
 ├── generated/prisma/          # Generated Prisma client (git-ignored, created by npm install)
 ├── middlewares/
 │   ├── authenticate.ts        # Bearer JWT → req.user (≈ auth:sanctum)
@@ -198,6 +221,8 @@ src/
 │   ├── http/pagination.ts     # page + perPage → skip/take, and the meta object (≈ ->paginate())
 │   ├── uploads/upload.ts      # multer + real file type check (≈ $request->file() + 'mimes:')
 │   ├── uploads/storage.ts     # save/delete files on disk (≈ Storage facade)
+│   ├── cache/cache.ts         # remember() / forget() (≈ Cache facade)
+│   ├── utils/with-timeout.ts  # never let a request hang waiting for Redis
 │   ├── security/password.ts   # Argon2id hash/verify (≈ Hash::make / Hash::check)
 │   ├── security/tokens.ts     # Sign/verify JWTs, generate and hash refresh tokens
 │   ├── types/express.d.ts     # Adds req.user to Express' Request type
@@ -207,8 +232,35 @@ src/
     ├── users/                 # /me, avatar upload and admin user list
     ├── tasks/                 # routes → controller → service → repository, + task.schemas.ts (Zod)
     ├── attachments/           # nested under /tasks/:taskId/attachments
+    ├── admin/                 # queue stats + run reminders now (admin only)
+    ├── mail/mail.templates.ts # email subjects, text and HTML (≈ Mailables + Blade views)
     └── categories/            # same layers
 ```
+
+## What I learned in Stage 6, part 2: cache, queues and emails
+
+| Laravel | This project |
+| --- | --- |
+| `Cache::remember($key, $ttl, fn)` | `remember(key, fn, ttl)` in `shared/cache/cache.ts` |
+| `Cache::forget($key)` | `forget(key)` after every change that affects the cached data |
+| `dispatch(new SendWelcomeEmail($user))` | `mailQueue.add('welcome', { userId })` |
+| `php artisan queue:work` | `npm run worker` (a separate Node process) |
+| `public $tries = 3; public $backoff = [5, 10, 20];` | `attempts: 3, backoff: { type: 'exponential', delay: 5000 }` |
+| `failed_jobs` table | failed jobs kept in Redis (`removeOnFail: { count: 500 }`) |
+| `SerializesModels` | jobs carry only the id; the worker loads fresh data |
+| `->afterCommit()` | queue the job after the transaction, not inside it |
+| `$schedule->job(...)->hourly()` + cron | `upsertJobScheduler(id, { pattern: '0 * * * *' })`: no system cron needed |
+| Mailables + Blade | `mail.templates.ts` (escape user input yourself: there's no `{{ }}`) |
+| Mailpit in Sail | Mailpit in `docker-compose.yml` |
+| Horizon | `GET /api/admin/queues` |
+
+Things worth remembering:
+
+- **The cache is a speed-up, never a dependency.** If Redis is down, read from the database.
+- **Every write must clear the cache it affects**, or users see stale data. The `X-Cache` header makes this easy to test.
+- **A request must never hang on Redis.** BullMQ waits forever for a connection, so queueing has a 2-second timeout.
+- **Jobs run later, so check the current state.** A reminder job skips tasks that were deleted or finished in the meantime.
+- **Make jobs safe to run twice.** Fixed job ids and an atomic `updateMany ... where reminderSentAt is null` stop duplicate emails, even with several workers.
 
 ## What I learned in Stage 6, part 1: pagination and uploads
 
