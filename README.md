@@ -18,7 +18,7 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 - [x] **Stage 6, part 1:** Pagination, sorting, search and file uploads (avatars + task attachments)
 - [x] **Stage 6, part 2:** Redis cache, BullMQ queues, welcome and reminder emails, scheduled jobs
 - [x] **Stage 7:** Tests (Vitest + Supertest), structured logging (Pino), Swagger docs, lint and format (Biome)
-- [ ] **Stage 8:** Docker, Docker Compose and GitHub Actions CI
+- [x] **Stage 8:** Docker (multi-stage image), production compose, GitHub Actions CI, PM2, rate limiting in Redis, token cleanup job
 - [ ] **Stage 9:** Rebuild in NestJS and compare
 
 ## Tech stack (current stage)
@@ -36,10 +36,11 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 | Cache      | Redis via `ioredis`, with a `remember()` helper (≈ `Cache::remember`) that falls back to the database if Redis is down             |
 | Queues     | BullMQ: a `mail` queue (retries with backoff) and a `reminders` queue with an hourly job scheduler, processed by a separate worker |
 | Email      | `nodemailer` over SMTP. Mailpit catches every email in development                                                                 |
-| Tests      | Vitest + Supertest: 68 unit and integration tests against a real test database, 80%+ coverage                                     |
-| Logging    | Pino: JSON in production, one readable line in development, a request id on every log line, secrets redacted                     |
-| Docs       | OpenAPI 3.1 generated from the same Zod schemas used for validation, served with Swagger UI at `/docs`                            |
+| Tests      | Vitest + Supertest: 68 unit and integration tests against a real test database, 80%+ coverage                                      |
+| Logging    | Pino: JSON in production, one readable line in development, a request id on every log line, secrets redacted                       |
+| Docs       | OpenAPI 3.1 generated from the same Zod schemas used for validation, served with Swagger UI at `/docs`                             |
 | Lint       | Biome (lint + format in one tool)                                                                                                  |
+| Deploy     | Multi-stage Dockerfile (API, worker and migrate images), `compose.prod.yml`, GitHub Actions CI pushing to ghcr.io, or PM2 on a VPS |
 
 ## Getting started
 
@@ -110,6 +111,40 @@ The server runs on `http://localhost:3000`.
 | `npm run db:seed`             | Run `prisma/seed.ts`                                         | `db:seed`                    |
 | `npm run db:reset`            | Drop everything, re-run migrations and seed                  | `migrate:fresh --seed`       |
 | `npm run db:studio`           | Browse the data in the browser                               | TablePlus / Tinker           |
+
+## Deployment
+
+### With Docker (recommended)
+
+```bash
+cp .env.production.example .env.production      # then change every CHANGE_ME value
+docker compose -f compose.prod.yml --env-file .env.production up -d --build
+docker compose -f compose.prod.yml --env-file .env.production logs -f api worker
+```
+
+This starts PostgreSQL and Redis, runs the migrations once (`migrate` service, ≈ `php artisan migrate --force`), then starts the API and the worker from the same image. Uploads live in a named volume, so they survive new deploys.
+
+The image is built in stages: TypeScript is compiled in a build stage, and the final image only has the compiled JavaScript and production dependencies. It runs as a non-root user and has a health check on `/health`.
+
+### Without Docker (VPS + PM2)
+
+```bash
+npm ci && npm run build && npm run db:deploy
+npx pm2 start ecosystem.config.cjs   # the API on every CPU core (cluster mode) + one worker
+npx pm2 save && npx pm2 startup      # restart everything after a server reboot
+```
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request: lint and typecheck, then all tests against real PostgreSQL and Redis containers, then a Docker build. On `main`, the images are pushed to `ghcr.io/<owner>/task-manager-api` and `ghcr.io/<owner>/task-manager-api-migrate`.
+
+### Production checklist
+
+- Set a long random `JWT_ACCESS_SECRET` and a strong `POSTGRES_PASSWORD`.
+- Set `TRUST_PROXY=1` behind Nginx or a load balancer (needed for correct client IPs in rate limiting).
+- Point `SMTP_*` to a real email provider and remove the `mailpit` service.
+- Set `CORS_ORIGINS` to your frontend's URL.
+- Keep `prisma/migrations` committed: CI and the `migrate` service apply them.
 
 ## API
 
@@ -219,7 +254,11 @@ prisma/
 ├── migrations/                # Generated SQL migrations, committed to git
 └── seed.ts                    # Sample data (≈ DatabaseSeeder)
 prisma.config.ts               # Prisma CLI config: schema path, migrations, seed, DATABASE_URL
-docker-compose.yml             # PostgreSQL, Redis, Mailpit (+ pgAdmin with --profile tools)
+docker-compose.yml             # Dev only: PostgreSQL, Redis, Mailpit (+ pgAdmin with --profile tools)
+compose.prod.yml               # Full production stack: + migrate, API and worker (≈ Sail, but for a server)
+Dockerfile                     # Multi-stage image with runtime (API + worker) and migrate targets
+ecosystem.config.cjs           # PM2 config for a VPS without Docker (≈ Supervisor)
+.github/workflows/ci.yml       # Lint, typecheck, tests, Docker build and push to ghcr.io
 vitest.config.ts               # Test settings (≈ phpunit.xml)
 biome.json                     # Lint + format rules (≈ pint.json)
 tests/
@@ -275,21 +314,43 @@ src/
     └── categories/            # same layers
 ```
 
+## What I learned in Stage 8: deployment
+
+| Laravel                                           | This project                                                          |
+| ------------------------------------------------- | --------------------------------------------------------------------- |
+| Sail (dev containers)                             | `docker-compose.yml` (dev) and `compose.prod.yml` (production)        |
+| Forge / Envoyer deploy script                     | `Dockerfile` + `docker compose up -d --build`                         |
+| `composer install --no-dev --optimize-autoloader` | A separate `prod-deps` stage with `npm ci --omit=dev`                 |
+| `php artisan migrate --force` on deploy           | A one-off `migrate` container that runs before the API starts         |
+| Supervisor for `queue:work`                       | The `worker` container (Docker restarts it) or PM2                    |
+| PHP-FPM workers                                   | PM2 cluster mode: one Node process per CPU core                       |
+| `TrustProxies` middleware                         | `TRUST_PROXY` → `app.set('trust proxy', n)`                           |
+| `sanctum:prune-expired`                           | Daily `cleanup-refresh-tokens` job                                    |
+| GitHub Actions running `php artisan test`         | `.github/workflows/ci.yml` with Postgres and Redis service containers |
+
+Things worth remembering:
+
+- **Build once, run anywhere.** The same image runs the API and the worker; only the command changes.
+- **Keep secrets out of the image.** `.dockerignore` excludes `.env`, and the values come from the environment at runtime.
+- **Never run as root** inside the container.
+- **Shared state belongs in Redis, not in memory.** The rate limiter moved to Redis, so several API instances share one counter. That's also what makes PM2 cluster mode safe.
+- **Test the build, not just the code.** Running the image steps by hand found a real bug: `prisma.config.ts` failed when `DATABASE_URL` wasn't set during the build.
+
 ## What I learned in Stage 7: quality
 
-| Laravel | This project |
-| --- | --- |
-| PHPUnit / Pest | Vitest |
-| `$this->getJson('/api/tasks')` | `api.get('/api/tasks')` with Supertest |
-| `tests/Unit` and `tests/Feature` | `tests/unit` and `tests/integration` |
-| `RefreshDatabase` | `resetDatabase()` in `beforeEach` (TRUNCATE ... RESTART IDENTITY) |
-| `User::factory()->create()` | `createUser()` in `tests/helpers/factories.ts` |
-| `actingAs($user)` | `createUser()` returns a token, then `.set(bearer(token))` |
-| `Mail::fake()` / `Queue::fake()` | `vi.mock()` on the mailer or the queue module |
-| `.env.testing` + `phpunit.xml` | `.env.test` + `vitest.config.ts` |
-| `Log::info()` + `config/logging.php` | `logger.info()` with Pino |
-| L5-Swagger / Scribe | OpenAPI built from the Zod schemas + `swagger-ui-express` |
-| Pint | Biome |
+| Laravel                              | This project                                                      |
+| ------------------------------------ | ----------------------------------------------------------------- |
+| PHPUnit / Pest                       | Vitest                                                            |
+| `$this->getJson('/api/tasks')`       | `api.get('/api/tasks')` with Supertest                            |
+| `tests/Unit` and `tests/Feature`     | `tests/unit` and `tests/integration`                              |
+| `RefreshDatabase`                    | `resetDatabase()` in `beforeEach` (TRUNCATE ... RESTART IDENTITY) |
+| `User::factory()->create()`          | `createUser()` in `tests/helpers/factories.ts`                    |
+| `actingAs($user)`                    | `createUser()` returns a token, then `.set(bearer(token))`        |
+| `Mail::fake()` / `Queue::fake()`     | `vi.mock()` on the mailer or the queue module                     |
+| `.env.testing` + `phpunit.xml`       | `.env.test` + `vitest.config.ts`                                  |
+| `Log::info()` + `config/logging.php` | `logger.info()` with Pino                                         |
+| L5-Swagger / Scribe                  | OpenAPI built from the Zod schemas + `swagger-ui-express`         |
+| Pint                                 | Biome                                                             |
 
 Things worth remembering:
 

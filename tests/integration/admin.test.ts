@@ -14,7 +14,7 @@ describe('admin: background jobs', () => {
 
     const res = await api.get('/api/admin/queues').set(bearer(admin.token));
     expect(res.status).toBe(200);
-    expect(Object.keys(res.body.data.queues).sort()).toEqual(['mail', 'reminders']);
+    expect(Object.keys(res.body.data.queues).sort()).toEqual(['mail', 'maintenance', 'reminders']);
 
     expect((await api.get('/api/admin/queues').set(bearer(user.token))).status).toBe(403);
   });

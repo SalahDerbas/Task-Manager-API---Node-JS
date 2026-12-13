@@ -1,4 +1,5 @@
 import { mailQueue } from '../../queues/mail.queue.ts';
+import { maintenanceQueue } from '../../queues/maintenance.queue.ts';
 import { remindersQueue, runReminderScanNow } from '../../queues/reminders.queue.ts';
 import { AppError } from '../../shared/errors/app-error.ts';
 import { withTimeout } from '../../shared/utils/with-timeout.ts';
@@ -12,17 +13,19 @@ function queuesUnavailable(): never {
 export const adminService = {
   async queueStats() {
     const states = ['waiting', 'active', 'delayed', 'completed', 'failed'] as const;
-    const [mail, reminders, schedulers] = await withTimeout(
+    const [mail, reminders, maintenance, reminderSchedules, maintenanceSchedules] = await withTimeout(
       Promise.all([
         mailQueue.getJobCounts(...states),
         remindersQueue.getJobCounts(...states),
+        maintenanceQueue.getJobCounts(...states),
         remindersQueue.getJobSchedulers(),
+        maintenanceQueue.getJobSchedulers(),
       ]),
       2_000,
     ).catch(queuesUnavailable);
     return {
-      queues: { mail, reminders },
-      schedules: schedulers.map((s) => ({
+      queues: { mail, reminders, maintenance },
+      schedules: [...reminderSchedules, ...maintenanceSchedules].map((s) => ({
         id: s.key,
         pattern: s.pattern,
         nextRunAt: s.next ? new Date(s.next) : null,

@@ -13,6 +13,7 @@ export const queueConnection = {
 export const QUEUES = {
   mail: 'mail',
   reminders: 'reminders',
+  maintenance: 'maintenance',
 } as const;
 
 // BullMQ بيطلق حدث 'error' بكل محاولة اتصال فاشلة. بدون listener، Node بيطبع stack trace كامل كل مرة

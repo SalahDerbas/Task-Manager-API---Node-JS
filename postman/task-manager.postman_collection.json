@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Task Manager API",
-    "description": "Laravel developer learning Node.js: https://github.com/SalahDerbas/Task-Manager-API---Node-JS\n\nStage 7: tests, structured logs and Swagger docs (http://localhost:3000/docs), on top of pagination, uploads, Redis cache, BullMQ queues, Express 5, Prisma, PostgreSQL, Zod and JWT auth.\n\nBefore running: `docker compose up -d` (PostgreSQL, Redis, Mailpit), then `npm run dev` and `npm run worker` in two terminals. Emails show up in Mailpit at http://localhost:8025.\n\nFile uploads: in Postman Settings > General, set the Working directory to the project's `postman` folder (the requests use fixtures/avatar.png, fixtures/document.pdf and fixtures/fake-image.png).\n\nRun `npm run db:seed` (creates admin@example.com and user@example.com), then `npm run dev`, then run the whole collection in order. The collection uses Bearer {{userAccessToken}} by default; admin and other-user requests override it.",
+    "description": "Laravel developer learning Node.js: https://github.com/SalahDerbas/Task-Manager-API---Node-JS\n\nStage 8: Docker, CI and production hardening, plus tests, structured logs and Swagger docs (http://localhost:3000/docs), on top of pagination, uploads, Redis cache, BullMQ queues, Express 5, Prisma, PostgreSQL, Zod and JWT auth.\n\nBefore running: `docker compose up -d` (PostgreSQL, Redis, Mailpit), then `npm run dev` and `npm run worker` in two terminals. Emails show up in Mailpit at http://localhost:8025.\n\nFile uploads: in Postman Settings > General, set the Working directory to the project's `postman` folder (the requests use fixtures/avatar.png, fixtures/document.pdf and fixtures/fake-image.png).\n\nRun `npm run db:seed` (creates admin@example.com and user@example.com), then `npm run dev`, then run the whole collection in order. The collection uses Bearer {{userAccessToken}} by default; admin and other-user requests override it.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -1978,8 +1978,9 @@
                 "exec": [
                   "pm.test('Status 200', () => pm.response.to.have.status(200));",
                   "const d = pm.response.json().data;",
-                  "pm.test('Shows both queues', () => pm.expect(d.queues).to.have.all.keys('mail', 'reminders'));",
-                  "pm.test('Hourly reminder schedule is registered (needs npm run worker)', () => pm.expect(d.schedules.map(s => s.id)).to.include('scan-due-tasks'));"
+                  "pm.test('Shows all three queues', () => pm.expect(d.queues).to.have.all.keys('mail', 'reminders', 'maintenance'));",
+                  "const ids = d.schedules.map(s => s.id);",
+                  "pm.test('Hourly reminders and daily token cleanup are scheduled (needs npm run worker)', () => pm.expect(ids).to.include.members(['scan-due-tasks', 'cleanup-refresh-tokens']));"
                 ]
               }
             }

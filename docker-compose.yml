@@ -2,7 +2,7 @@
 # تشغيل:            docker compose up -d
 # مع pgAdmin:       docker compose --profile tools up -d   ← http://localhost:5050
 # إيقاف:            docker compose --profile tools down
-# بالمرحلة 8 منضيف هون التطبيق نفسه
+# هاد الملف للتطوير بس. لتشغيل كل شي (مع التطبيق نفسه) بالـ production: compose.prod.yml
 
 services:
   postgres:

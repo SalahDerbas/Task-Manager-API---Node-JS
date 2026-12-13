@@ -18,8 +18,10 @@ export function createApp(): express.Express {
   const app = express();
 
   app.disable('x-powered-by'); // ما منقول للعالم إنه السيرفر Express
-  // ⚠️ إذا السيرفر ورا Nginx أو Load Balancer، فعّل هالسطر مشان الـ rate limit يشوف IP المستخدم الحقيقي
-  // app.set('trust proxy', 1);
+  // ورا Nginx أو load balancer، كل الطلبات بتجي من IP الـ proxy نفسه
+  // بدون هالإعداد، الـ rate limit بيعتبر كل المستخدمين شخص واحد (≈ TrustProxies بـ Laravel)
+  // ⚠️ لا تحطه أكبر من عدد الـ proxies الحقيقي، وإلا أي حدا بيقدر يزوّر الـ IP تبعه
+  app.set('trust proxy', env.trustProxy);
 
   // 1) Security middlewares
   app.use(helmet()); // هيدرات أمان جاهزة: X-Content-Type-Options و Strict-Transport-Security...

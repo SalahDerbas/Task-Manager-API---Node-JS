@@ -13,6 +13,7 @@ const { queueTaskReminder } = await import('../../src/queues/mail.queue.ts');
 const { prisma } = await import('../../src/lib/prisma.ts');
 const { processReminderScan } = await import('../../src/jobs/reminder-scan.processor.ts');
 const { processMailJob } = await import('../../src/jobs/mail.processor.ts');
+const { processTokenCleanup } = await import('../../src/jobs/token-cleanup.processor.ts');
 const { resetDatabase } = await import('../helpers/database.ts');
 const { createTask, createUser } = await import('../helpers/factories.ts');
 
@@ -67,5 +68,27 @@ describe('mail job', () => {
 
   it('fails without retrying when the user no longer exists', async () => {
     await expect(processMailJob(fakeJob('welcome', { userId: 999 }))).rejects.toThrow('no longer exists');
+  });
+});
+
+describe('refresh token cleanup job', () => {
+  beforeEach(resetDatabase);
+
+  it('deletes expired tokens and old revoked ones, but keeps recently revoked ones for reuse detection', async () => {
+    const { user } = await createUser();
+    const days = (n: number) => new Date(Date.now() + n * 24 * 60 * 60 * 1000);
+    const token = (tokenHash: string, data: { expiresAt: Date; revokedAt?: Date }) =>
+      prisma.refreshToken.create({
+        data: { tokenHash: tokenHash.padEnd(64, '0'), familyId: crypto.randomUUID(), userId: user.id, ...data },
+      });
+
+    await token('active', { expiresAt: days(10) });
+    await token('expired', { expiresAt: days(-1) });
+    await token('revokedlongago', { expiresAt: days(10), revokedAt: days(-8) });
+    await token('revokedrecently', { expiresAt: days(10), revokedAt: days(-1) });
+
+    expect(await processTokenCleanup()).toContain('deleted 2');
+    const left = await prisma.refreshToken.findMany({ select: { tokenHash: true } });
+    expect(left.map((t) => t.tokenHash.replace(/0+$/, '')).sort()).toEqual(['active', 'revokedrecently']);
   });
 });

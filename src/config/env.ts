@@ -21,6 +21,10 @@ const envSchema = z.object({
   // ≈ APP_URL: مشان نبني روابط كاملة للصور
   APP_URL: z.url().default('http://localhost:3000'),
 
+  // ≈ TrustProxies middleware: كم proxy قدام التطبيق (Nginx، load balancer، Docker...)
+  // 0 = ولا واحد (طلب مباشر). 1 = في واحد قدامنا، فمنصدّق أول قيمة بـ X-Forwarded-For
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+
   // ≈ LOG_LEVEL بـ Laravel. بالاختبارات منسكّت الـ logs مشان ما يملوا الشاشة
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
 
@@ -41,6 +45,8 @@ const envSchema = z.object({
 
   // ≈ $schedule->hourly(): كل قديش منفحص المهام اللي موعدها قرّب (صيغة cron)
   REMINDER_CRON: z.string().default('0 * * * *'),
+  // ≈ $schedule->daily()->at('03:00'): تنظيف الـ refresh tokens القديمة
+  CLEANUP_CRON: z.string().default('0 3 * * *'),
 
   // ≈ config/cors.php: الـ frontends المسموح إلها تحكي مع الـ API، مفصولة بفاصلة
   CORS_ORIGINS: z
@@ -79,6 +85,7 @@ export const env = {
   uploadsDir: path.resolve(data.UPLOADS_DIR),
   appUrl: data.APP_URL.replace(/\/$/, ''),
   isTest: data.NODE_ENV === 'test',
+  trustProxy: data.TRUST_PROXY,
   logLevel: data.LOG_LEVEL ?? (data.NODE_ENV === 'test' ? 'silent' : 'info'),
   redisUrl: data.REDIS_URL,
   cacheTtlSeconds: data.CACHE_TTL_SECONDS,
@@ -90,4 +97,5 @@ export const env = {
     from: data.MAIL_FROM,
   },
   reminderCron: data.REMINDER_CRON,
+  cleanupCron: data.CLEANUP_CRON,
 } as const;

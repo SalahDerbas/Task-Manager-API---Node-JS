@@ -1,12 +1,14 @@
 import { Worker } from 'bullmq';
 import { processMailJob } from './jobs/mail.processor.ts';
 import { processReminderScan } from './jobs/reminder-scan.processor.ts';
+import { processTokenCleanup } from './jobs/token-cleanup.processor.ts';
 import { logger as rootLogger } from './lib/logger.ts';
 import { mailer } from './lib/mailer.ts';
 import { prisma } from './lib/prisma.ts';
 import { redis } from './lib/redis.ts';
 import { QUEUES, queueConnection } from './queues/connection.ts';
 import { mailQueue } from './queues/mail.queue.ts';
+import { maintenanceQueue, scheduleMaintenance } from './queues/maintenance.queue.ts';
 import { remindersQueue, scheduleReminderScan } from './queues/reminders.queue.ts';
 
 // ≈ php artisan queue:work + php artisan schedule:work
@@ -26,7 +28,14 @@ const remindersWorker = new Worker(QUEUES.reminders, processReminderScan, {
   concurrency: 1, // فحص واحد بالمرة
 });
 
-for (const worker of [mailWorker, remindersWorker]) {
+const maintenanceWorker = new Worker(QUEUES.maintenance, processTokenCleanup, {
+  connection: queueConnection,
+  concurrency: 1,
+});
+
+const workers = [mailWorker, remindersWorker, maintenanceWorker];
+
+for (const worker of workers) {
   worker.on('completed', (job, result) =>
     logger.info({ queue: worker.name, job: job.name, jobId: job.id }, `✓ ${result}`),
   );
@@ -40,16 +49,16 @@ for (const worker of [mailWorker, remindersWorker]) {
   worker.on('error', (error) => logger.error({ queue: worker.name, err: error }, 'Worker error'));
 }
 
-await scheduleReminderScan();
-logger.info(`Worker started. Queues: ${QUEUES.mail}, ${QUEUES.reminders}`);
+await Promise.all([scheduleReminderScan(), scheduleMaintenance()]);
+logger.info(`Worker started. Queues: ${Object.values(QUEUES).join(', ')}`);
 
 // Graceful shutdown: منخلّي الـ jobs اللي عم تشتغل تخلص، بعدين منسكّر كل الاتصالات
 // ≈ queue:work بيستنى الـ job الحالي يخلص لما يوصله SIGTERM
 async function shutdown(signal: string): Promise<void> {
   logger.info(`${signal} received, finishing running jobs...`);
   setTimeout(() => process.exit(1), 30_000).unref();
-  await Promise.all([mailWorker.close(), remindersWorker.close()]);
-  await Promise.all([mailQueue.close(), remindersQueue.close()]);
+  await Promise.all(workers.map((worker) => worker.close()));
+  await Promise.all([mailQueue.close(), remindersQueue.close(), maintenanceQueue.close()]);
   mailer.close();
   redis.disconnect();
   await prisma.$disconnect();

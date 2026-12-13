@@ -1,0 +1,99 @@
+# كل المشروع جاهز للـ production: قاعدة البيانات، Redis، الـ migrations، الـ API والـ worker
+# ≈ docker-compose.yml تبع Sail، بس للسيرفر الحقيقي
+#
+#   cp .env.production.example .env.production   (وعدّل القيم)
+#   docker compose -f compose.prod.yml --env-file .env.production up -d --build
+#   docker compose -f compose.prod.yml --env-file .env.production logs -f api worker
+#
+# ترتيب التشغيل (depends_on):
+#   postgres + redis (healthy) ──► migrate (بيخلص بنجاح) ──► api + worker
+
+x-app: &app
+  build:
+    context: .
+    target: runtime
+  image: task-manager-api:latest
+  restart: unless-stopped
+  env_file: .env.production
+  environment:
+    DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+    REDIS_URL: redis://redis:6379
+  volumes:
+    - uploads:/app/storage/uploads
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+  # Docker بيبعت SIGTERM وبيستنى 30 ثانية قبل ما يقتل: وقت كافي للـ graceful shutdown
+  stop_grace_period: 30s
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    # ما في ports: قاعدة البيانات مش مفتوحة للعالم، بس الـ containers التانية بتشوفها
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    # appendonly: Redis بيحفظ على القرص، فالـ jobs اللي بالـ queue ما بتضيع إذا Redis عمل restart
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # بيشتغل مرة وحدة بكل deploy، بيطبّق الـ migrations الجديدة، وبيطلع (≈ php artisan migrate --force)
+  migrate:
+    build:
+      context: .
+      target: migrate
+    image: task-manager-api-migrate:latest
+    env_file: .env.production
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *app
+    ports:
+      - "3000:3000"
+
+  # نفس الـ image، بس بيشغّل الـ queues بدل الـ HTTP server (≈ queue:work + schedule:work)
+  worker:
+    <<: *app
+    command: ["node", "dist/worker.js"]
+    # الـ worker ما فيه HTTP، فالـ healthcheck تبع الـ image ما إله معنى هون
+    healthcheck:
+      disable: true
+
+  # للتجربة بس: بيلقط الإيميلات على http://localhost:8025
+  # بالـ production الحقيقي احذف هالخدمة وحط بيانات SMTP حقيقية بـ .env.production
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+
+volumes:
+  postgres-data:
+  redis-data:
+  uploads:

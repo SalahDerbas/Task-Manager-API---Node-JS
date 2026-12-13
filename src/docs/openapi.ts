@@ -101,7 +101,7 @@ const document = {
   openapi: '3.1.0',
   info: {
     title: 'Task Manager API',
-    version: '0.7.0',
+    version: '0.8.0',
     description:
       'A production-style REST API built by a Laravel developer learning Node.js: Express 5, Prisma, PostgreSQL, Zod, JWT, Redis and BullMQ.\n\n' +
       '**How to try it:** call `POST /api/auth/login` (admin@example.com / Admin12345), copy `data.tokens.accessToken`, click **Authorize** and paste it.',

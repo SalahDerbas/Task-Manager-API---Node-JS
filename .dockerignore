@@ -1,0 +1,21 @@
+# ≈ .gitignore بس للـ Docker: هالملفات ما بتنبعت للـ build أبداً
+# أهم شي: .env (أسرار) و node_modules (بتنبنى من جديد جوّا الـ image لنظام Linux)
+node_modules
+dist
+coverage
+storage
+.env
+.env.*
+!.env.example
+!.env.production.example
+.git
+.github
+.vscode
+postman
+playground
+tests
+*.log
+Dockerfile
+compose*.yml
+docker-compose.yml
+src/generated

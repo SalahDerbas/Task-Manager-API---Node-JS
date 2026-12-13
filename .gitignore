@@ -9,3 +9,6 @@ src/generated/
 
 # الملفات المرفوعة (≈ storage/app/* بـ Laravel)
 storage/
+
+# أسرار الـ production
+.env.production
