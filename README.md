@@ -19,7 +19,7 @@ I build backends with Laravel every day. This repo is how I learn Node.js proper
 - [x] **Stage 6, part 2:** Redis cache, BullMQ queues, welcome and reminder emails, scheduled jobs
 - [x] **Stage 7:** Tests (Vitest + Supertest), structured logging (Pino), Swagger docs, lint and format (Biome)
 - [x] **Stage 8:** Docker (multi-stage image), production compose, GitHub Actions CI, PM2, rate limiting in Redis, token cleanup job
-- [ ] **Stage 9:** Rebuild in NestJS and compare
+- [x] **Stage 9:** The same API rebuilt in NestJS ([`nest/`](nest/)), with a side-by-side comparison
 
 ## Tech stack (current stage)
 
@@ -258,6 +258,7 @@ docker-compose.yml             # Dev only: PostgreSQL, Redis, Mailpit (+ pgAdmin
 compose.prod.yml               # Full production stack: + migrate, API and worker (≈ Sail, but for a server)
 Dockerfile                     # Multi-stage image with runtime (API + worker) and migrate targets
 ecosystem.config.cjs           # PM2 config for a VPS without Docker (≈ Supervisor)
+nest/                          # Stage 9: the same API rebuilt in NestJS (own package.json, see nest/README.md)
 .github/workflows/ci.yml       # Lint, typecheck, tests, Docker build and push to ghcr.io
 vitest.config.ts               # Test settings (≈ phpunit.xml)
 biome.json                     # Lint + format rules (≈ pint.json)
@@ -314,13 +315,54 @@ src/
     └── categories/            # same layers
 ```
 
+## Stage 9: the NestJS version
+
+The [`nest/`](nest/) folder rebuilds the core of this API in **NestJS 12**: auth (access + refresh tokens with rotation and reuse detection), roles, users, tasks (pagination, filters, search, sort) and categories. It uses the **same database, the same Prisma schema and the same Zod schemas**, and returns **the same JSON**, so the two versions can be compared line by line. The Postman collection runs both (folder 9 targets the Nest API on port 3001).
+
+```bash
+cd nest
+npm install
+cp .env.example .env       # same DATABASE_URL as the Express app
+npm run dev                # http://localhost:3001, docs at /docs
+npm test                   # 39 tests on task_manager_test
+```
+
+### Express vs NestJS, side by side
+
+| Concern            | Express (this repo)                                       | NestJS (`nest/`)                                                     | Laravel                         |
+| ------------------ | --------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------- |
+| Routes             | `taskRoutes.post('/', taskController.store)` in a file    | `@Controller('tasks')` + `@Post()` on the method                     | `Route::apiResource()`          |
+| Wiring             | `import { prisma } from '../lib/prisma.ts'`               | `constructor(private prisma: PrismaService)` (dependency injection)  | Service Container               |
+| Grouping           | Folder per feature, mounted in `routes.ts`                | `@Module({ controllers, providers, exports })`                       | Service Providers               |
+| Validation         | `parse(schema, req.body)` inside the controller           | `@Body(zodBody(schema))` pipe in the signature                       | FormRequest                     |
+| Auth               | `authenticate` middleware on each router                  | Global `JwtAuthGuard`; open routes opt out with `@Public()`          | `auth:sanctum`                  |
+| Roles              | `authorize('admin')` middleware                           | `@Roles('admin')` + `RolesGuard`                                     | Gates / Policies                |
+| Current user       | `currentUser(req)`                                        | `@CurrentUser() user`                                                | `$request->user()`              |
+| Response shape     | `ok(res, data)` / `paginated(res, items, meta)`           | Return the data; `ResponseInterceptor` wraps it                      | API Resources                   |
+| Errors             | `errorHandler(err, req, res, next)` middleware            | `@Catch()` `AllExceptionsFilter`                                     | `Exceptions/Handler.php`        |
+| Rate limiting      | express-rate-limit + Redis store                          | `@nestjs/throttler` (`@Throttle`, `@SkipThrottle`)                   | `throttle` middleware           |
+| Swagger            | `docs/openapi.ts` written by hand (25 operations)         | Generated from `@ApiTags`, `@ApiOperation` and the Zod schemas       | l5-swagger                      |
+| Unit test a service| `vi.mock()` the Prisma module                             | `Test.createTestingModule` with fake providers                       | `$this->mock()`                 |
+| Run TypeScript     | Node runs `.ts` directly (type stripping)                 | SWC compiles it (decorators need a compiler)                         | No build step                   |
+
+**What the Nest version leaves out on purpose:** file uploads, Redis cache, BullMQ queues and emails, Pino logs and Docker. Each has an official Nest package (`FileInterceptor`, `@nestjs/cache-manager`, `@nestjs/bullmq`, `nestjs-pino`), and adding them is a good exercise.
+
+## What I learned in Stage 9: NestJS vs Express
+
+- **NestJS is Express with Laravel's structure on top.** The same Express runs underneath (`app.use(helmet())` still works), but modules, dependency injection, guards, pipes, interceptors and filters give every concern a fixed place, much like Laravel does.
+- **Decorators replace wiring code.** The URL, the validation, the status code and the access rules sit on the method itself. Less code to connect things; more "magic" to learn.
+- **Dependency injection pays off in tests.** A service can be tested with fake repositories in a few lines, without mocking modules.
+- **Secure by default.** With a global guard, a new route is protected unless it is marked `@Public()`. In Express, forgetting `authenticate` leaves it open.
+- **The cost is a build step and more concepts.** Decorators need SWC (or `tsc`), and `reflect-metadata` must load first. Express stays smaller and more explicit, which is why it's a great way to learn what a framework does for you.
+- **When to choose which:** Express for small services and learning; NestJS for large codebases and teams that want one agreed structure (the same reason teams pick Laravel).
+
 ## What I learned in Stage 8: deployment
 
 | Laravel                                           | This project                                                          |
 | ------------------------------------------------- | --------------------------------------------------------------------- |
 | Sail (dev containers)                             | `docker-compose.yml` (dev) and `compose.prod.yml` (production)        |
 | Forge / Envoyer deploy script                     | `Dockerfile` + `docker compose up -d --build`                         |
-| `composer install --no-dev --optimize-autoloader` | A separate `prod-deps` stage with `npm ci --omit=dev`                 |
+| `composer install --no-dev --optimize-autoloader` | A `prod-deps` stage that runs `npm prune --omit=dev`                  |
 | `php artisan migrate --force` on deploy           | A one-off `migrate` container that runs before the API starts         |
 | Supervisor for `queue:work`                       | The `worker` container (Docker restarts it) or PM2                    |
 | PHP-FPM workers                                   | PM2 cluster mode: one Node process per CPU core                       |

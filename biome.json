@@ -2,7 +2,7 @@
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "includes": ["**", "!src/generated", "!coverage", "!dist", "!storage", "!postman", "!playground"]
+    "includes": ["**", "!src/generated", "!coverage", "!dist", "!storage", "!postman", "!playground", "!nest"]
   },
   "formatter": {
     "enabled": true,
